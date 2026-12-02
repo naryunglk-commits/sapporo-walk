@@ -23,6 +23,7 @@ button{font:inherit;border:0;border-radius:14px;cursor:pointer}
 .label{color:var(--muted);font-size:14px}
 .val{font-weight:600;font-size:16px;text-align:right}
 .meter{height:8px;border-radius:4px;background:#0c1626;overflow:hidden;margin:4px 0 10px}
+.mlabel{font-size:12px;color:var(--muted);margin-top:2px}
 .meter>i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .meter.store>i{background:var(--warm)}
 #status{font-size:14px;color:var(--muted);margin-top:12px;line-height:1.5;min-height:21px}
@@ -49,11 +50,12 @@ input[type=file]{font-size:13px;color:var(--muted);max-width:100%}
 
   <div class="card">
     <div class="row"><span class="label">🚦 가장 가까운 신호등·횡단보도</span><span class="val" id="sigDist">–</span></div>
+    <div class="mlabel">🔊 <span id="sigVol">조용 · 60m 안에 들어가면 들려요</span></div>
     <div class="meter"><i id="sigBar"></i></div>
     <div class="row"><span class="label">🏪 가장 가까운 편의점</span><span class="val" id="storeDist">–</span></div>
+    <div class="mlabel">🔊 <span id="storeVol">조용 · 20m 안에 들어가면 울려요</span></div>
     <div class="meter store"><i id="storeBar"></i></div>
     <div class="row"><span class="label">주변에서 찾은 곳</span><span class="val" id="counts">–</span></div>
-    <div class="row"><span class="label">위치 업데이트</span><span class="val" id="fix">–</span></div>
     <div class="row"><span class="label">GPS 정확도</span><span class="val" id="acc">–</span></div>
     <div class="row"><span class="label">신호 소리</span><span class="val" id="sigKind">남북 · 삐요삐요</span></div>
     <div class="row"><span class="label">화면 꺼짐 방지</span><span class="val" id="awake">–</span></div>
@@ -331,12 +333,6 @@ function onPos(g){
   if (!lastFetch || dist(pos, lastFetch) > CFG.refetchAfter) fetchPlaces(pos);
   update();
 }
-// 위치가 실시간으로 들어오는지 화면에 표시
-setInterval(()=>{
-  if (!running || !lastFixAt) return;
-  const s = Math.round((Date.now()-lastFixAt)/1000);
-  $("fix").textContent = (s<=1 ? "방금" : s+"초 전") + ` · ${fixCount}번째`;
-}, 1000);
 // 브라우저/기기 구분 (안내 문구용)
 const UA = navigator.userAgent;
 const IS_IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
@@ -417,12 +413,15 @@ function update(){
     storeState.set(s.id, st);
   }
   $("storeDist").textContent = nd==null ? "–" : `${fmt(nd)} · ${nearest.name}`;
-  $("storeBar").style.width = (nd==null?0:clamp((CFG.storeOut-nd)/(CFG.storeOut-4))*100)+"%";
+  const sv = nd==null ? 0 : (nd<=CFG.storeIn ? 0.35+0.65*clamp((CFG.storeIn-nd)/(CFG.storeIn-4)) : 0);
+  $("storeBar").style.width = (sv*100)+"%";
+  $("storeVol").textContent = sv>0 ? `소리 크기 ${Math.round(sv*100)}%` : `조용 · ${CFG.storeIn}m 안에 들어가면 울려요`;
 }
 function showSig(d){
   $("sigDist").textContent = fmt(d);
   const v = d==null ? 0 : clamp((CFG.sigFar - d)/(CFG.sigFar - CFG.sigNear));
   $("sigBar").style.width = (v*100)+"%";
+  $("sigVol").textContent = v>0 ? `소리 크기 ${Math.round(v*100)}%` : `조용 · ${CFG.sigFar}m 안에 들어가면 들려요`;
   setSigVolume(running || simDist!=null ? v : 0);
 }
 
