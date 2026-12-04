@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>웨딩 뮤비 템플릿</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Cormorant+Garamond:ital,wght@1,500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 다정하고 단정한 청첩장 톤
+   IDEA: 노래에 맞춰 넘어가는 청첩장 한 장
+   PICTURE: 16:9 무대가 화면의 주인공, 유튜브 플레이어는 무대 구석에
+   COLOUR/TYPE: 테마별 배경 + 고운바탕, 영문은 Cormorant 이탤릭
+   LAYOUT: 위 무대, 아래 입력(이름·사진·장면표) */
+:root{color-scheme:light dark;--bg:light-dark(#faf7f5,#17151a);--ink:light-dark(#2a2326,#efe9ec);--mute:light-dark(#7d7176,#a99ea3);--line:light-dark(#e6dcdf,#332d33);--card:light-dark(#fff,#211e24);--acc:#c2577a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:20px max(4vw,14px) 60px}
+h1{font:700 30px/1.1 "Gowun Batang",serif;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 16px;font-size:15px}
+/* 무대 */
+#stageBox{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 20px 50px -20px rgba(80,30,50,.45)}
+#stageBox:fullscreen{border-radius:0;aspect-ratio:auto}
+.layer{position:absolute;inset:0;opacity:0;transition:opacity 1.2s ease;display:grid;place-items:center;overflow:hidden;background:var(--sbg)}
+.layer.on{opacity:1}
+.photo{position:absolute;inset:0;background-size:cover;background-position:center;animation:kb linear both}
+@keyframes kb{from{transform:scale(1.02)}to{transform:scale(1.14)}}
+.shade{position:absolute;inset:0;background:linear-gradient(transparent 55%,rgba(0,0,0,.55))}
+.cap{position:absolute;left:6%;right:6%;bottom:8%;color:#fff;font:400 clamp(16px,3.2cqw,40px)/1.3 "Gowun Batang",serif;text-shadow:0 2px 12px rgba(0,0,0,.4);animation:up 1.4s ease both}
+.card{text-align:center;color:var(--sink);padding:6%;animation:up 1.6s ease both}
+.card .en{font:italic 500 clamp(16px,3.4cqw,44px)/1 "Cormorant Garamond",serif;color:var(--sacc);margin-bottom:.6em}
+.card .big{font:700 clamp(24px,6cqw,78px)/1.1 "Gowun Batang",serif}
+.card .amp{font:italic 500 .7em "Cormorant Garamond",serif;color:var(--sacc);margin:0 .3em}
+.card .sm{font:400 clamp(13px,2.2cqw,28px)/1.6 "Gowun Batang",serif;margin-top:.8em;opacity:.85;white-space:pre-line}
+.card .rule{width:12%;height:1px;background:var(--sacc);margin:1.1em auto}
+@keyframes up{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+#stage{position:absolute;inset:0;container-type:inline-size}
+#ytWrap{position:absolute;right:12px;bottom:12px;width:200px;height:200px;border-radius:10px;overflow:hidden;background:#111;z-index:5;transition:opacity .3s}
+#ytWrap.hide{display:none}
+#ytWrap iframe{width:100%;height:100%;border:0}
+#clock{position:absolute;left:12px;top:10px;z-index:6;color:#fff;background:rgba(0,0,0,.4);font:13px/1 ui-monospace,monospace;padding:5px 8px;border-radius:6px}
+#stageBox:fullscreen #clock{display:none}
+.empty{color:#fff;opacity:.8;text-align:center;font-size:15px;padding:20px}
+/* 컨트롤 */
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 22px;align-items:center}
+button,.btn{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid color-mix(in srgb,var(--acc) 50%,transparent);outline-offset:2px}
+#status{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:20px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+section.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+section.box h2{font:700 19px/1.2 "Gowun Batang",serif;margin:0 0 12px}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+textarea{min-height:64px;resize:vertical}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.themes{display:flex;gap:8px;flex-wrap:wrap}
+.themes button{display:flex;align-items:center;gap:8px}
+.themes i{width:18px;height:18px;border-radius:50%;border:1px solid rgba(0,0,0,.15)}
+.themes button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:8px;margin-top:10px}
+.thumbs div{aspect-ratio:1;border-radius:8px;background:#ddd center/cover;position:relative;font-size:12px;color:#fff}
+.thumbs b{position:absolute;left:4px;top:3px;background:rgba(0,0,0,.5);padding:0 5px;border-radius:4px;font-weight:500}
+.scenes{width:100%;border-collapse:collapse;font-size:14px}
+.scenes th{text-align:left;color:var(--mute);font-weight:500;padding:4px}
+.scenes td{padding:4px;vertical-align:top}
+.scenes tr.cur td{background:color-mix(in srgb,var(--acc) 12%,transparent)}
+.scenes input,.scenes select{min-height:40px;font-size:15px;padding:6px 8px}
+.scenes .t{width:84px}.scenes .k{width:96px}.scenes .p{width:64px}
+.scenes button{min-height:40px;padding:0 9px;font-size:13px;white-space:nowrap}
+.scenes td.a{display:flex;gap:4px}
+.hint{font-size:13px;color:var(--mute);margin:8px 0 0}
+@media(max-width:600px){.scenes,.scenes tbody{display:block}.scenes thead{display:none}.scenes tr{display:grid;grid-template-columns:84px minmax(0,1fr) 64px;gap:4px;border-bottom:1px solid var(--line);padding:6px 0}.scenes td{padding:0}.scenes td.c{grid-column:1/-1}.scenes td.a{grid-column:1/-1;display:flex;gap:6px}.scenes .t,.scenes .k,.scenes .p{width:100%}#ytWrap{width:200px;height:200px;right:6px;bottom:6px}}
+@media(prefers-reduced-motion:reduce){.photo,.cap,.card{animation:none!important}.layer{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>웨딩 뮤비 템플릿</h1>
+  <p class="sub">유튜브 노래를 틀면, 노래 시간에 맞춰 두 사람의 사진과 문구가 넘어가요.</p>
+
+  <div id="stageBox">
+    <div id="stage"></div>
+    <div id="clock">0:00.0</div>
+    <div id="ytWrap" class="hide"><div id="yt"></div></div>
+  </div>
+
+  <div class="bar">
+    <button class="pri" id="play">▶ 재생</button>
+    <button id="pause">일시정지</button>
+    <button id="restart">처음부터</button>
+    <button id="full">전체화면</button>
+    <label style="display:flex;align-items:center;gap:6px;margin:0 6px;color:var(--ink)"><input type="checkbox" id="loop" style="width:auto;min-height:0" checked> 끝나면 반복</label>
+    <span id="status">노래 없이도 미리보기 할 수 있어요.</span>
+  </div>
+
+  <div class="grid">
+    <section class="box">
+      <h2>1. 노래와 두 사람</h2>
+      <label for="url">유튜브 링크</label>
+      <input id="url" placeholder="https://www.youtube.com/watch?v=..." inputmode="url">
+      <div class="row2">
+        <div><label for="groom">신랑</label><input id="groom"></div>
+        <div><label for="bride">신부</label><input id="bride"></div>
+      </div>
+      <div class="row2">
+        <div><label for="date">날짜</label><input id="date"></div>
+        <div><label for="venue">장소</label><input id="venue"></div>
+      </div>
+      <label>테마</label>
+      <div class="themes" id="themes"></div>
+      <label for="files">사진 (여러 장 선택, 순서대로 1번부터)</label>
+      <input type="file" id="files" accept="image/*" multiple>
+      <div class="thumbs" id="thumbs"></div>
+      <p class="hint">사진은 이 브라우저 안에서만 쓰여요. 어디에도 올라가지 않아요.</p>
+    </section>
+
+    <section class="box">
+      <h2>2. 장면 순서와 시간</h2>
+      <table class="scenes">
+        <thead><tr><th>시작(초)</th><th>종류</th><th>사진</th><th>문구</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <div class="bar" style="margin:10px 0 0">
+        <button id="add">+ 장면 추가</button>
+        <button id="reset">기본 템플릿으로</button>
+      </div>
+      <p class="hint">노래를 틀어놓고 박자가 바뀌는 순간에 "지금"을 누르면 그 장면이 현재 재생 시간에 맞춰져요. 입력한 내용은 이 브라우저에 자동 저장돼요.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+const THEMES=[
+  {id:'white',name:'화이트 플라워',bg:'radial-gradient(circle at 30% 20%,#fff 0,#f6eef0 60%,#ecdfe3 100%)',ink:'#3a2b31',acc:'#c2577a',dot:'#f6eef0'},
+  {id:'sage',name:'세이지 가든',bg:'radial-gradient(circle at 70% 25%,#f4f7f1 0,#dfe8da 65%,#c9d8c3 100%)',ink:'#283528',acc:'#6c8a5c',dot:'#dfe8da'},
+  {id:'night',name:'밤의 예식',bg:'radial-gradient(circle at 50% 30%,#2d2440 0,#1a1526 70%,#100c18 100%)',ink:'#f3ecf7',acc:'#e8b4c8',dot:'#2d2440'}
+];
+const KINDS={title:'타이틀',photo:'사진',info:'날짜·장소',outro:'엔딩'};
+const DEFAULT=[
+  {t:0,k:'title',p:'',c:'We are getting married'},
+  {t:7,k:'photo',p:1,c:'처음 만난 날'},
+  {t:13,k:'photo',p:2,c:'함께 걸은 계절들'},
+  {t:19,k:'photo',p:3,c:'서로의 가장 좋은 친구'},
+  {t:25,k:'photo',p:4,c:'그리고 오늘'},
+  {t:31,k:'info',p:'',c:'저희 두 사람, 평생을 약속합니다'},
+  {t:38,k:'photo',p:5,c:'앞으로의 모든 날도 함께'},
+  {t:44,k:'photo',p:6,c:''},
+  {t:50,k:'outro',p:'',c:'와주셔서 감사합니다'}
+];
+const SAMPLE={url:'',groom:'김민준',bride:'이서연',date:'2027년 5월 22일 토요일 오후 1시',venue:'더채플 청담 3층 그랜드홀',theme:'white',scenes:DEFAULT};
+
+let S;try{S=JSON.parse(localStorage.getItem('weddingMV'))}catch(e){}
+if(!S||!Array.isArray(S.scenes))S=JSON.parse(JSON.stringify(SAMPLE));
+const save=()=>{try{localStorage.setItem('weddingMV',JSON.stringify(S))}catch(e){}};
+let photos=[];
+
+/* ---------- 시계: 유튜브가 있으면 유튜브 시간, 없으면 내부 시계 ---------- */
+let yt=null,ytReady=false,ytId='';
+let localStart=0,localOffset=0,localPlaying=false;
+const now=()=>{
+  if(yt&&ytReady&&ytId){try{return yt.getCurrentTime()||0}catch(e){return 0}}
+  return localPlaying?localOffset+(performance.now()-localStart)/1000:localOffset;
+};
+const endTime=()=>{const last=Math.max(...S.scenes.map(s=>+s.t||0));return last+8};
+
+function parseId(u){u=(u||'').trim();if(/^[\w-]{11}$/.test(u))return u;
+  const m=u.match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/);return m?m[1]:''}
+
+function loadYT(){
+  const id=parseId(S.url);
+  if(!id){ytId='';$('ytWrap').classList.add('hide');setStatus(S.url?'유튜브 링크를 알아보지 못했어요. 주소를 확인해 주세요.':'노래 없이 미리보기 중이에요. 유튜브 링크를 넣으면 노래에 맞춰 넘어가요.');return}
+  ytId=id;$('ytWrap').classList.remove('hide');
+  if(yt&&ytReady){yt.cueVideoById(id);setStatus('노래를 불러왔어요. 재생을 눌러 주세요.');return}
+  if(window.YT&&YT.Player){makePlayer();return}
+  if(!document.getElementById('ytapi')){const s=document.createElement('script');s.id='ytapi';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}
+  window.onYouTubeIframeAPIReady=makePlayer;
+  setStatus('유튜브 플레이어를 불러오는 중…');
+}
+function makePlayer(){
+  yt=new YT.Player('yt',{videoId:ytId,playerVars:{playsinline:1,rel:0,modestbranding:1},
+    events:{onReady:()=>{ytReady=true;setStatus('노래를 불러왔어요. 재생을 눌러 주세요.')},
+      onStateChange:e=>{if(e.data===YT.PlayerState.ENDED&&$('loop').checked){yt.seekTo(0,true);yt.playVideo()}},
+      onError:e=>setStatus('이 영상은 다른 사이트에서 재생이 막혀 있어요 (오류 '+e.data+'). 다른 영상 링크를 써 주세요.')}});
+}
+function setStatus(t){$('status').textContent=t}
+
+function play(){
+  if(ytId&&yt&&ytReady){yt.playVideo();return}
+  if(!localPlaying){localStart=performance.now();localPlaying=true}
+}
+function pause(){
+  if(ytId&&yt&&ytReady){yt.pauseVideo();return}
+  if(localPlaying){localOffset=now();localPlaying=false}
+}
+function restart(){
+  if(ytId&&yt&&ytReady){yt.seekTo(0,true);yt.playVideo();return}
+  localOffset=0;localStart=performance.now();localPlaying=true;
+}
+
+/* ---------- 장면 그리기 ---------- */
+const sorted=()=>S.scenes.map((s,i)=>({...s,i,t:+s.t||0})).sort((a,b)=>a.t-b.t);
+function sceneAt(t){const l=sorted();let cur=null,next=null;
+  for(let j=0;j<l.length;j++){if(l[j].t<=t){cur=l[j];next=l[j+1]||null}}
+  return {cur,len:cur?((next?next.t:endTime())-cur.t):0}}
+function theme(){return THEMES.find(x=>x.id===S.theme)||THEMES[0]}
+function names(){return `${esc(S.groom||'신랑')}<span class="amp">&amp;</span>${esc(S.bride||'신부')}`}
+function html(sc,len,into){
+  const th=theme();
+  if(sc.k==='photo'){
+    const src=photos[(+sc.p||1)-1];
+    const bg=src?`background-image:url(${src})`:`background:linear-gradient(135deg,${th.acc},${th.dot})`;
+    return `<div class="photo" style="${bg};animation-duration:${len}s;animation-delay:-${into}s"></div>
+      ${src?'':`<div class="empty">사진 ${esc(sc.p||1)}번 자리<br>아래에서 사진을 넣어 주세요</div>`}
+      ${sc.c?`<div class="shade"></div><div class="cap">${esc(sc.c)}</div>`:''}`;
+  }
+  if(sc.k==='info')return `<div class="card"><div class="en">Save the date</div><div class="big" style="font-size:clamp(20px,4.4cqw,58px)">${esc(S.date)}</div><div class="rule"></div><div class="sm">${esc(S.venue)}${sc.c?'\n\n'+esc(sc.c):''}</div></div>`;
+  if(sc.k==='outro')return `<div class="card"><div class="big">${names()}</div><div class="rule"></div><div class="sm">${esc(sc.c)}</div></div>`;
+  return `<div class="card"><div class="en">${esc(sc.c||'We are getting married')}</div><div class="big">${names()}</div><div class="sm">${esc(S.date)}</div></div>`;
+}
+let shownKey='',front=0;
+const layers=[document.createElement('div'),document.createElement('div')];
+layers.forEach(l=>{l.className='layer';$('stage').appendChild(l)});
+function paintTheme(){const th=theme();const st=$('stage').style;st.setProperty('--sbg',th.bg);st.setProperty('--sink',th.ink);st.setProperty('--sacc',th.acc)}
+function render(force){
+  const t=now();const {cur,len}=sceneAt(t);
+  const key=cur?cur.i+'|'+cur.t:'none';
+  if(key!==shownKey||force){
+    shownKey=key;front=1-front;
+    const into=cur?Math.max(0,t-cur.t):0;
+    layers[front].innerHTML=cur?html(cur,len,into):'<div class="empty">장면이 없어요</div>';
+    layers[front].classList.add('on');layers[1-front].classList.remove('on');
+    document.querySelectorAll('#rows tr').forEach(r=>r.classList.toggle('cur',cur&&+r.dataset.i===cur.i));
+  }
+  const m=Math.floor(t/60),s=(t%60).toFixed(1).padStart(4,'0');$('clock').textContent=`${m}:${s}`;
+  if(!ytId&&localPlaying&&t>endTime()){if($('loop').checked){localOffset=0;localStart=performance.now()}else{localOffset=endTime();localPlaying=false}}
+}
+(function loop(){render(false);requestAnimationFrame(loop)})();
+
+/* ---------- 입력 화면 ---------- */
+function rowsHtml(){
+  return S.scenes.map((s,i)=>`<tr data-i="${i}">
+    <td><input class="t" type="number" step="0.1" min="0" value="${esc(s.t)}" data-f="t" aria-label="시작 초"></td>
+    <td><select class="k" data-f="k" aria-label="종류">${Object.entries(KINDS).map(([v,n])=>`<option value="${v}"${v===s.k?' selected':''}>${n}</option>`).join('')}</select></td>
+    <td><input class="p" type="number" min="1" value="${esc(s.p)}" data-f="p" aria-label="사진 번호" ${s.k==='photo'?'':'disabled'}></td>
+    <td class="c"><input value="${esc(s.c)}" data-f="c" aria-label="문구"></td>
+    <td class="a"><button data-a="now" title="현재 재생 시간으로">지금</button><button data-a="go">보기</button><button data-a="del" aria-label="삭제">삭제</button></td></tr>`).join('');
+}
+function drawRows(){$('rows').innerHTML=rowsHtml();shownKey=''}
+$('rows').addEventListener('input',e=>{const f=e.target.dataset.f;if(!f)return;const i=+e.target.closest('tr').dataset.i;
+  S.scenes[i][f]=f==='t'||f==='p'?(e.target.value===''?'':+e.target.value):e.target.value;
+  if(f==='k'){drawRows()}save();render(true)});
+$('rows').addEventListener('click',e=>{const a=e.target.dataset.a;if(!a)return;const i=+e.target.closest('tr').dataset.i;
+  if(a==='now'){S.scenes[i].t=+now().toFixed(1);drawRows()}
+  if(a==='del'){S.scenes.splice(i,1);drawRows()}
+  if(a==='go'){seek(+S.scenes[i].t||0)}
+  save();render(true)});
+function seek(t){if(ytId&&yt&&ytReady){yt.seekTo(t,true)}else{localOffset=t;localStart=performance.now()}}
+$('add').onclick=()=>{const last=Math.max(0,...S.scenes.map(s=>+s.t||0));const n=S.scenes.filter(s=>s.k==='photo').length+1;
+  S.scenes.push({t:+(last+6).toFixed(1),k:'photo',p:n,c:''});drawRows();save()};
+$('reset').onclick=()=>{S.scenes=JSON.parse(JSON.stringify(DEFAULT));drawRows();save();render(true)};
+
+['groom','bride','date','venue'].forEach(f=>{$(f).value=S[f]||'';$(f).addEventListener('input',e=>{S[f]=e.target.value;save();render(true)})});
+$('url').value=S.url||'';
+$('url').addEventListener('change',e=>{S.url=e.target.value;save();loadYT()});
+$('themes').innerHTML=THEMES.map(th=>`<button data-th="${th.id}" aria-pressed="${th.id===S.theme}"><i style="background:${th.dot}"></i>${th.name}</button>`).join('');
+$('themes').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.theme=b.dataset.th;save();
+  document.querySelectorAll('#themes button').forEach(x=>x.setAttribute('aria-pressed',x===b));paintTheme();render(true)});
+$('files').addEventListener('change',e=>{photos.forEach(u=>URL.revokeObjectURL(u));
+  photos=[...e.target.files].map(f=>URL.createObjectURL(f));
+  $('thumbs').innerHTML=photos.map((u,i)=>`<div style="background-image:url(${u})"><b>${i+1}</b></div>`).join('');render(true)});
+
+$('play').onclick=play;$('pause').onclick=pause;$('restart').onclick=restart;
+$('full').onclick=()=>{const b=$('stageBox');(b.requestFullscreen||b.webkitRequestFullscreen||(()=>{})).call(b)?.catch?.(()=>{})};
+document.addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select'))return;if(e.code==='Space'){e.preventDefault();(ytId&&yt&&ytReady?yt.getPlayerState()===1:localPlaying)?pause():play()}});
+
+paintTheme();drawRows();loadYT();render(true);
+}
+</script>
+</body>
+</html>
