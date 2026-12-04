@@ -245,9 +245,12 @@ function sigLoop(){
 function setSigVolume(v){
   sigTarget = v;
   if (!ctx) return;
-  // 천천히 따라가도록 (GPS 흔들림 완화)
-  sigGain.gain.cancelScheduledValues(ctx.currentTime);
-  sigGain.gain.setTargetAtTime(v*v, ctx.currentTime, 0.8);
+  // 부드럽게: 거리→음량을 S자 곡선(처음과 끝이 완만)으로 바꾸고, 약 6초에 걸쳐 천천히 따라감
+  const g = sigGain.gain, now = ctx.currentTime;
+  if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(now);
+  else { const cur = g.value; g.cancelScheduledValues(now); g.setValueAtTime(cur, now); }
+  const target = v*v*(3-2*v);
+  g.setTargetAtTime(target, now, 2.0);
 }
 setInterval(()=>{ sigLevel += (sigTarget - sigLevel)*0.25; }, 200);
 
