@@ -3,7 +3,7 @@
 (() => {
   const S = chrome.storage.session;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  let cur = null, want = { vol: 70, rate: 1 }, timer = null, stateCb = () => {};
+  let cur = null, want = { vol: 70, rate: 1, play: true }, timer = null, stateCb = () => {};
 
   async function ytTab() {
     const { ytTab } = await S.get('ytTab');
@@ -70,7 +70,7 @@
     if (document.title !== '메모') document.title = '메모';
     if (!p || !v || !p.getCurrentTime) return { loading: true };
     const urlId = new URL(location.href).searchParams.get('v');
-    if (urlId && urlId !== id) { try { p.pauseVideo(); } catch (e) {} return { moved: true }; }
+    if (urlId && urlId !== id) { try { p.pauseVideo(); } catch (e) {} window.__soriWas = undefined; return { moved: true }; }
     // "Video paused. Continue watching?" → continue
     const cont = document.querySelector('yt-confirm-dialog-renderer #confirm-button button, yt-confirm-dialog-renderer #confirm-button');
     if (cont && cont.offsetParent !== null) cont.click();
@@ -89,7 +89,29 @@
     }
     const st = p.getPlayerState ? p.getPlayerState() : -1;
     if (st === 0) { try { p.pauseVideo(); } catch (e) {} }
-    return { t: p.getCurrentTime(), d: p.getDuration(), playing: !v.paused, ad, ended: st === 0, err };
+    // pause/play done outside the controller (media keys, YouTube window) wins
+    let ext = null;
+    if (!ad && st !== 0 && st !== 3) {
+      if (window.__soriWas === true && v.paused && w.play) ext = 'paused';
+      if (window.__soriWas === false && !v.paused && !w.play) ext = 'played';
+    }
+    window.__soriWas = !v.paused;
+    if (ext) return { t: p.getCurrentTime(), d: p.getDuration(), playing: !v.paused, ad, ended: false, err, ext };
+    if (w.play && v.paused && st !== 0 && !err) {
+      // try to start; Chrome may refuse sound autoplay in a window nobody clicked
+      v.play().then(() => { window.__soriBlocked = false; }, e => { if (e && e.name === 'NotAllowedError') window.__soriBlocked = true; });
+    }
+    if (!w.play && !v.paused && !ad) { try { p.pauseVideo(); } catch (e) {} }
+    if (!v.paused) window.__soriBlocked = false;
+    return { t: p.getCurrentTime(), d: p.getDuration(), playing: !v.paused, ad, ended: st === 0, err, blocked: !!window.__soriBlocked && v.paused };
+  }
+  function pageLoad(id, start) {
+    const p = document.getElementById('movie_player');
+    if (!p || !p.loadVideoById || !/\/watch/.test(location.pathname)) return false;
+    window.__soriWas = undefined;
+    p.loadVideoById({ videoId: id, startSeconds: start || 0 });
+    try { history.replaceState(history.state, '', '/watch?v=' + id); } catch (e) {}
+    return true;
   }
   function pageCmd(name, arg) {
     const p = document.getElementById('movie_player'), v = document.querySelector('video');
@@ -116,6 +138,7 @@
     timer = setInterval(async () => {
       if (!cur) return;
       const s = await exec(pageTick, [want, cur]);
+      if (s && s.ext) want.play = s.ext === 'played';
       if (s) stateCb({ id: cur, ...s });
       else stateCb({ id: cur, loading: true });
     }, 500);
@@ -131,7 +154,9 @@
       }
     },
     async play(id, start) {
-      cur = id;
+      cur = id; want.play = true;
+      // Reuse the open YouTube page (keeps Chrome's "user clicked here" permission for sound)
+      if (await ytTab() && await exec(pageLoad, [id, start || 0])) { startTicker(); return true; }
       await openYT('https://www.youtube.com/watch?v=' + encodeURIComponent(id) + (start > 0 ? '&t=' + Math.floor(start) + 's' : ''));
       startTicker();
       return true;
@@ -140,7 +165,24 @@
       if (name === 'vol') { want.vol = Math.max(0, Math.min(100, Math.round(+arg))); return; }
       if (name === 'rate') { want.rate = +arg || 1; return; }
       if (!cur) return;
-      return exec(pageCmd, [name, +arg || 0]);
+      if (name === 'toggle') want.play = !want.play;
+      if (name === 'pause') want.play = false;
+      if (name === 'play') want.play = true;
+      if (name === 'seek' || name === 'skip') return exec(pageCmd, [name, +arg || 0]);
+    },
+    async unblock() {
+      // Show the YouTube window so one click there allows sound; minimize again once it plays.
+      const { ytWin } = await S.get('ytWin');
+      if (!ytWin) return;
+      await chrome.windows.update(ytWin, { state: 'normal', focused: true, width: 520, height: 420 });
+      const t0 = Date.now();
+      const iv = setInterval(async () => {
+        const st = await exec(() => { const v = document.querySelector('video'); return v && !v.paused; });
+        if (st || Date.now() - t0 > 60000) {
+          clearInterval(iv);
+          if (st) { chrome.windows.update(ytWin, { state: 'minimized' }).catch(() => {}); const me = await chrome.windows.getCurrent(); chrome.windows.update(me.id, { focused: true }).catch(() => {}); }
+        }
+      }, 500);
     },
     async compact(on) {
       const w = await chrome.windows.getCurrent();
