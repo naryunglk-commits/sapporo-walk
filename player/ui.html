@@ -44,6 +44,13 @@
 
   body.compact .main { display:none; }
   body.compact .bar { border-bottom:none; }
+  .tabs { display:flex; gap:2px; margin-bottom:8px; border-bottom:1px solid #ddd; }
+  .tabs button { border:none; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--dim); padding:3px 10px 4px; }
+  .tabs button.on { color:var(--fg); border-bottom-color:#666; }
+  .tabs .sp { flex:1; }
+  .ago { color:var(--dim); font-size:12px; white-space:nowrap; }
+  .hide { display:none !important; }
+  .center { text-align:center; padding:24px 0; }
 </style>
 </head>
 <body>
@@ -67,7 +74,14 @@
     </div>
   </div>
 
-  <div class="main">
+  <div class="main" id="main">
+    <div class="tabs">
+      <button data-tab="search" class="on">검색</button>
+      <button data-tab="lists">내 재생목록</button>
+      <button data-tab="recent">최근</button>
+      <span class="sp"></span>
+      <button class="link" id="acct" style="border:none"></button>
+    </div>
     <form id="f" autocomplete="off">
       <input type="search" id="q" placeholder="유튜브 검색 (또는 주소 붙여넣기)">
       <button type="submit">검색</button>
@@ -89,60 +103,124 @@
   const status = (t, err) => { $('status').textContent = t || ''; $('status').className = 'status' + (err ? ' err' : ''); };
   const idFrom = s => { const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/.exec(s.trim()); return m ? m[1] : null; };
 
-  let results = [], nextTok = null, lastQ = '', cur = null, st = {}, seeking = false, busy = false;
+  // view state
+  let tab = 'search', loggedIn = false;
+  let search = { items: [], next: null, q: '' };
+  let lists = null;                         // my playlists
+  let pl = null;                            // open playlist: {id, title, items, next}
+  let cur = null, queue = null, st = {}, seeking = false, busy = false;
 
-  // ---------- list ----------
-  const row = (v, i, src) => {
+  // ---------- rendering ----------
+  const videoRow = (v, i) => {
     const pos = LS.get('pos', {})[v.id];
     const tm = v.live ? 'LIVE' : pos && v.dur ? fmt(pos) + ' / ' + fmt(v.dur) : v.dur ? fmt(v.dur) : '';
     const meta = [v.author, tm].filter(Boolean).join(' · ');
-    return `<li class="${cur && v.id === cur.id ? 'on' : ''}" data-src="${src}" data-i="${i}"><span class="t" title="${esc(v.title)}">${esc(v.title)}</span><span class="meta">${esc(meta)}</span></li>`;
+    return `<li class="${cur && v.id === cur.id ? 'on' : ''}" data-v="${i}"><span class="t" title="${esc(v.title)}">${esc(v.title)}</span>`
+      + `${v.ago ? `<span class="ago">${esc(v.ago)}</span>` : ''}<span class="meta">${esc(meta)}</span></li>`;
   };
-  function showResults() {
-    $('list').innerHTML = results.length
-      ? '<ul>' + results.map((v, i) => row(v, i, 'r')).join('') + '</ul>' + (nextTok ? '<button class="more" id="more">더 보기</button>' : '')
-      : '<div class="help">결과가 없어요.</div>';
-  }
-  function showRecent() {
-    const rec = LS.get('recent', []);
-    $('list').innerHTML = rec.length
-      ? '<div class="sub"><span>최근 들은 것</span><button class="link" id="clr">지우기</button></div><ul>' + rec.map((v, i) => row(v, i, 'h')).join('') + '</ul>'
-      : '<div class="help">검색하면 제목만 나와요. 누르면 소리만 재생돼요.<br><br>스페이스 = 재생/정지 · Esc = 바로 정지 · ← → = 10초 이동<br>▁ 버튼 = 컨트롤러만 남기고 작게</div>';
-  }
-  const refresh = () => results.length ? showResults() : showRecent();
+  const videoList = (items, next) => items.length
+    ? '<ul>' + items.map(videoRow).join('') + '</ul>' + (next ? '<button class="more" id="more">더 보기</button>' : '')
+    : '<div class="help">영상이 없어요.</div>';
 
+  function currentItems() {
+    if (tab === 'search') return search.items;
+    if (tab === 'lists') return pl ? pl.items : [];
+    return LS.get('recent', []);
+  }
+
+  function render() {
+    document.querySelectorAll('.tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+    $('f').classList.toggle('hide', tab !== 'search');
+    $('acct').textContent = loggedIn ? '로그아웃' : '유튜브 로그인';
+    let h = '';
+    if (tab === 'search') {
+      h = search.q ? videoList(search.items, search.next)
+        : '<div class="help">검색하면 제목만 나와요. 누르면 소리만 재생돼요.<br><br>스페이스 = 재생/정지 · Esc = 바로 정지 · ← → = 10초 이동<br>▁ 버튼 = 컨트롤러만 남기고 작게 · 📌 = 항상 위에</div>';
+    } else if (tab === 'lists') {
+      if (!loggedIn) h = '<div class="center"><div class="help">유튜브 계정으로 로그인하면 내 재생목록이 보여요.</div><button id="loginBtn">유튜브 로그인</button></div>';
+      else if (pl) h = `<div class="sub"><button class="link" id="backLists">← 재생목록</button><span>${esc(pl.title)}</span></div>` + (pl.items ? videoList(pl.items, pl.next) : '');
+      else if (lists) h = '<ul>' + lists.map((l, i) => `<li data-l="${i}"><span class="t">${esc(l.title)}</span><span class="meta">${esc(l.count || '')}</span></li>`).join('') + '</ul>';
+    } else {
+      const rec = LS.get('recent', []);
+      h = rec.length ? '<div class="sub"><span>최근 들은 것</span><button class="link" id="clr">지우기</button></div>' + videoList(rec, null)
+        : '<div class="help">아직 들은 게 없어요.</div>';
+    }
+    $('list').innerHTML = h;
+  }
+
+  // ---------- data ----------
   async function doSearch(q, more) {
     if (busy) return; busy = true;
     status(more ? '불러오는 중…' : '검색 중…');
-    const r = await window.api.search(q, more ? nextTok : null);
+    const r = await window.api.search(q, more ? search.next : null);
     busy = false;
     if (r.error) { status('검색이 안 돼요. 인터넷 연결을 확인해 주세요. (' + r.error + ')', true); return; }
-    if (more) { const seen = new Set(results.map(x => x.id)); results = results.concat(r.items.filter(x => !seen.has(x.id))); }
-    else { results = r.items; $('list').parentElement.scrollTop = 0; }
-    nextTok = r.next; lastQ = q; status(''); showResults();
+    if (more) { const seen = new Set(search.items.map(x => x.id)); search.items = search.items.concat(r.items.filter(x => !seen.has(x.id))); }
+    else { search.items = r.items; $('main').scrollTop = 0; }
+    search.next = r.next; search.q = q; status(''); render();
+  }
+  async function loadLists() {
+    status('재생목록 불러오는 중…');
+    const r = await window.api.playlists();
+    if (r.error === 'login') { loggedIn = false; status(''); return render(); }
+    if (r.error) { status('재생목록을 못 불러왔어요. (' + r.error + ')', true); return; }
+    lists = [{ id: 'WL', title: '나중에 볼 동영상', count: '' }, { id: 'LL', title: '좋아요 표시한 동영상', count: '' }]
+      .concat(r.lists.filter(l => l.id !== 'WL' && l.id !== 'LL'));
+    status(r.lists.length ? '' : '만든 재생목록이 안 보여요. 유튜브에서 재생목록을 만들었는지 확인해 주세요.');
+    render();
+  }
+  async function openList(l, more) {
+    if (busy) return; busy = true;
+    if (!more) { pl = { id: l.id, title: l.title, items: [], next: null }; render(); }
+    status('불러오는 중…');
+    const r = await window.api.playlist(pl.id, more ? pl.next : null);
+    busy = false;
+    if (r.error) { status('못 불러왔어요. (' + r.error + ')', true); return; }
+    const seen = new Set(pl.items.map(x => x.id));
+    pl.items = pl.items.concat(r.items.filter(x => !seen.has(x.id)));
+    pl.next = r.next; status(''); render();
+  }
+
+  // ---------- events ----------
+  document.querySelector('.tabs').addEventListener('click', async e => {
+    const t = e.target.closest('[data-tab]');
+    if (t) { tab = t.dataset.tab; status(''); render(); if (tab === 'lists' && loggedIn && !lists) loadLists(); if (tab === 'search') $('q').focus(); return; }
+    if (e.target.id === 'acct') {
+      if (loggedIn) { await window.api.logout(); loggedIn = false; lists = null; pl = null; status('로그아웃했어요'); render(); }
+      else login();
+    }
+  });
+  async function login() {
+    status('로그인 창에서 로그인해 주세요…');
+    const ok = await window.api.login();
+    loggedIn = ok; status(ok ? '' : '로그인하지 않았어요');
+    if (ok) { tab = 'lists'; lists = null; pl = null; render(); loadLists(); } else render();
   }
 
   $('f').addEventListener('submit', e => {
     e.preventDefault();
     const q = $('q').value.trim();
-    if (!q) { results = []; showRecent(); return; }
+    if (!q) return;
     const id = idFrom(q);
-    if (id) { $('q').value = ''; play({ id, title: '유튜브 (' + id + ')', author: '', dur: 0 }); return; }
-    nextTok = null; doSearch(q, false);
+    if (id) { $('q').value = ''; play({ id, title: '유튜브 (' + id + ')', author: '', dur: 0 }, null); return; }
+    search.next = null; doSearch(q, false);
   });
-  $('q').addEventListener('input', () => { if (!$('q').value) { results = []; showRecent(); } });
   $('list').addEventListener('click', e => {
-    if (e.target.id === 'more') return doSearch(lastQ, true);
-    if (e.target.id === 'clr') { LS.set('recent', []); LS.set('pos', {}); return showRecent(); }
+    const id = e.target.id;
+    if (id === 'loginBtn') return login();
+    if (id === 'backLists') { pl = null; status(''); return render(); }
+    if (id === 'clr') { LS.set('recent', []); LS.set('pos', {}); return render(); }
+    if (id === 'more') return tab === 'search' ? doSearch(search.q, true) : openList(null, true);
     const li = e.target.closest('li'); if (!li) return;
-    const v = (li.dataset.src === 'h' ? LS.get('recent', []) : results)[+li.dataset.i];
-    if (v) play(v);
+    if (li.dataset.l != null) return openList(lists[+li.dataset.l], false);
+    const items = currentItems(), v = items[+li.dataset.v];
+    if (v) play(v, tab === 'lists' && pl ? { items: pl.items, pl } : null);
   });
 
   // ---------- playback ----------
   function remember(v) {
     const rec = LS.get('recent', []).filter(x => x.id !== v.id);
-    rec.unshift({ id: v.id, title: v.title, author: v.author, dur: v.dur || 0 });
+    rec.unshift({ id: v.id, title: v.title, author: v.author, dur: v.dur || 0, ago: v.ago || '' });
     LS.set('recent', rec.slice(0, 40));
   }
   function savePos(t) {
@@ -152,24 +230,30 @@
     const k = Object.keys(pos); if (k.length > 80) delete pos[k[0]];
     LS.set('pos', pos);
   }
-  async function play(v) {
+  async function play(v, q) {
     if (cur && st.t) savePos(st.t);
-    cur = { ...v }; st = {}; remember(cur);
+    cur = { ...v }; st = {}; queue = q; endedHandled = false; remember(cur);
     $('now').textContent = v.title + (v.author ? ' — ' + v.author : '');
     $('now').title = $('now').textContent;
     const start = LS.get('pos', {})[v.id] || 0;
     status(start ? fmt(start) + '부터 이어서 들어요' : '불러오는 중…');
-    refresh();
+    render();
     await window.api.play(v.id, start);
   }
+  function playNext() {
+    if (!queue || !cur) return;
+    const i = queue.items.findIndex(x => x.id === cur.id);
+    const n = queue.items[i + 1];
+    if (n) play(n, queue);
+  }
 
-  let lastSave = 0, stuck = 0;
+  let lastSave = 0, stuck = 0, endedHandled = false;
   window.api.onState(s => {
     if (s.error) { status(s.error, true); return; }
     if (!cur || s.id !== cur.id) return;
     if (s.loading) { if (++stuck === 30) status('불러오는 게 늦어요… 잠시만요', true); return; }
     stuck = 0;
-    if (s.moved) return;
+    if (s.moved) { if (!endedHandled) { endedHandled = true; savePos(0); playNext(); } return; }
     st = s;
     if (s.err) status('재생할 수 없어요: ' + s.err, true);
     else if (s.ad) status('광고 끝나길 기다리는 중 (소리 꺼둠)');
@@ -180,6 +264,7 @@
       if (!seeking) { $('seek').value = Math.round(s.t / s.d * 1000); $('time').textContent = fmt(s.t) + ' / ' + fmt(s.d); }
       if (Date.now() - lastSave > 5000) { lastSave = Date.now(); savePos(s.ended ? 0 : s.t); }
     }
+    if (s.ended && !endedHandled) { endedHandled = true; savePos(0); playNext(); }
   });
 
   const toggle = () => cur && window.api.cmd('toggle');
@@ -188,7 +273,7 @@
   $('back').onclick = () => skip(-10);
   $('fwd').onclick = () => skip(30);
   $('seek').addEventListener('input', () => { seeking = true; if (st.d) $('time').textContent = fmt($('seek').value / 1000 * st.d) + ' / ' + fmt(st.d); });
-  $('seek').addEventListener('change', () => { if (cur && st.d) window.api.cmd('seek', $('seek').value / 1000 * st.d); setTimeout(() => seeking = false, 700); });
+  $('seek').addEventListener('change', () => { if (cur && st.d) { endedHandled = false; window.api.cmd('seek', $('seek').value / 1000 * st.d); } setTimeout(() => seeking = false, 700); });
 
   $('rate').value = String(LS.get('rate', 1));
   window.api.cmd('rate', +$('rate').value);
@@ -215,7 +300,8 @@
   });
   window.addEventListener('beforeunload', () => { if (st.t) savePos(st.t); });
 
-  showRecent();
+  render();
+  window.api.account().then(a => { loggedIn = a.loggedIn; render(); });
 })();
 </script>
 </body>

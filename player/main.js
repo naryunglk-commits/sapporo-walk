@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, net, globalShortcut, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, net, globalShortcut, Menu, shell, session } = require('electron');
+const crypto = require('crypto');
 const path = require('path');
 const yt = require('./yt');
 
@@ -8,7 +9,7 @@ app.setAppUserModelId('local.memo.soriplayer');
 const SELFTEST = process.argv.includes('--selftest');
 if (!SELFTEST && !app.requestSingleInstanceLock()) app.quit();
 
-let win = null, player = null, cur = null, want = { vol: 70, rate: 1 }, timer = null;
+let win = null, player = null, loginWin = null, cur = null, want = { vol: 70, rate: 1 }, timer = null;
 const FULL = { w: 460, h: 560 }, COMPACT = { w: 460, h: 122 };
 
 function createWindows() {
@@ -70,6 +71,70 @@ function startTicker() {
   }, 500);
 }
 
+// ---------- YouTube account (shares the hidden player's session) ----------
+const ytSes = () => session.fromPartition('persist:yt');
+const CHROME_UA = () => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
+
+async function sapisid() {
+  const c = await ytSes().cookies.get({ url: 'https://www.youtube.com' });
+  const k = c.find(x => x.name === 'SAPISID') || c.find(x => x.name === '__Secure-3PAPISID');
+  return k ? k.value : null;
+}
+async function authHeaders() {
+  const sid = await sapisid();
+  if (!sid) return null;
+  const ts = Math.floor(Date.now() / 1000), origin = 'https://www.youtube.com';
+  const h = crypto.createHash('sha1').update(`${ts} ${sid} ${origin}`).digest('hex');
+  return { Authorization: `SAPISIDHASH ${ts}_${h} SAPISID1PHASH ${ts}_${h} SAPISID3PHASH ${ts}_${h}`, 'X-Goog-AuthUser': '0', Origin: origin };
+}
+const sesFetch = (url, opts) => ytSes().fetch(url, opts);
+
+ipcMain.handle('account', async () => ({ loggedIn: !!(await sapisid()) }));
+
+ipcMain.handle('login', () => new Promise(resolve => {
+  if (loginWin && !loginWin.isDestroyed()) { loginWin.focus(); return resolve(false); }
+  loginWin = new BrowserWindow({
+    width: 480, height: 680, parent: win, title: '유튜브 로그인', autoHideMenuBar: true,
+    webPreferences: { partition: 'persist:yt', contextIsolation: true, sandbox: true }
+  });
+  loginWin.webContents.setUserAgent(CHROME_UA());
+  let done = false;
+  const check = async () => {
+    const url = loginWin && !loginWin.isDestroyed() ? loginWin.webContents.getURL() : '';
+    if (!done && /^https:\/\/(www|m)\.youtube\.com\//.test(url) && await sapisid()) {
+      done = true; resolve(true); loginWin.close();
+    }
+  };
+  loginWin.webContents.on('did-navigate', check);
+  loginWin.webContents.on('did-finish-load', check);
+  loginWin.on('closed', async () => { loginWin = null; if (!done) resolve(!!(await sapisid())); });
+  loginWin.loadURL('https://accounts.google.com/ServiceLogin?service=youtube&hl=ko&continue=' +
+    encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=%2F'));
+}));
+
+ipcMain.handle('logout', async () => {
+  await ytSes().clearStorageData({ storages: ['cookies', 'localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] });
+  return true;
+});
+
+ipcMain.handle('playlists', async () => {
+  try {
+    const h = await authHeaders();
+    if (!h) return { error: 'login' };
+    let r = await yt.browse('FEplaylist_aggregation', null, sesFetch, h);
+    if (!r.lists.length) r = await yt.browse('FElibrary', null, sesFetch, h);
+    return { lists: r.lists };
+  } catch (e) { return { error: String(e && e.message || e) }; }
+});
+
+ipcMain.handle('playlist', async (_e, id, next) => {
+  try {
+    const h = await authHeaders();
+    const r = await yt.browse(id.startsWith('VL') ? id : 'VL' + id, next, sesFetch, h || {});
+    return { items: r.items, next: r.next };
+  } catch (e) { return { error: String(e && e.message || e) }; }
+});
+
 ipcMain.handle('search', async (_e, q, next) => {
   try { return await yt.search(q, next, net.fetch); }
   catch (e) { return { error: String(e && e.message || e) }; }
@@ -107,6 +172,7 @@ ipcMain.handle('ontop', (_e, on) => { if (win) win.setAlwaysOnTop(!!on); });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 app.whenReady().then(async () => {
+  ytSes().setUserAgent(CHROME_UA());
   createWindows();
   globalShortcut.register('MediaPlayPause', () => send('key', 'toggle'));
 
@@ -117,6 +183,13 @@ app.whenReady().then(async () => {
       log('search results:', r.items.length, 'next:', !!r.next);
       r.items.slice(0, 5).forEach(v => log('  -', v.id, v.dur, v.title, '/', v.author));
       if (r.next) { const r2 = await yt.search('', r.next, net.fetch); log('page2 results:', r2.items.length); }
+      r.items.slice(0, 3).forEach(v => log('  ago:', v.ago));
+      const pr = await yt.api('search', { query: '팟캐스트 재생목록' }, net.fetch);
+      log('playlists found in search:', pr.lists.length, JSON.stringify(pr.lists.slice(0, 3)));
+      if (pr.lists[0]) {
+        const pv = await yt.browse('VL' + pr.lists[0].id, null, net.fetch, {});
+        log('playlist videos:', pv.items.length, 'next:', !!pv.next, JSON.stringify(pv.items.slice(0, 2)));
+      }
       const pick = r.items.find(v => v.dur > 300) || r.items[0];
       if (pick) {
         cur = { id: pick.id };

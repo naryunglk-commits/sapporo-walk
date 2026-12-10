@@ -21,7 +21,8 @@ function walk(node, out) {
       title: text(v.title),
       author: text(v.ownerText) || text(v.longBylineText),
       dur: toSec(text(v.lengthText)),
-      live: !v.lengthText && /LIVE/i.test(badges)
+      live: !v.lengthText && /LIVE/i.test(badges),
+      ago: text(v.publishedTimeText)
     });
     return;
   }
@@ -30,35 +31,71 @@ function walk(node, out) {
     const md = l.metadata && l.metadata.lockupMetadataViewModel;
     const rows = (md && md.metadata && md.metadata.contentMetadataViewModel && md.metadata.contentMetadataViewModel.metadataRows) || [];
     const author = rows[0] && rows[0].metadataParts && rows[0].metadataParts[0] && rows[0].metadataParts[0].text && rows[0].metadataParts[0].text.content;
+    const parts = [].concat(...rows.map(r => (r.metadataParts || []).map(x => x.text && x.text.content || '')));
+    const ago = parts.find(x => /전$|ago$/.test(x)) || '';
     const s = JSON.stringify(l.contentImage || {});
     const dm = /"text":"(\d{1,2}(?::\d{2}){1,2})"/.exec(s);
-    out.items.push({ id: l.contentId, title: (md && md.title && md.title.content) || '', author: author || '', dur: dm ? toSec(dm[1]) : 0, live: /LIVE/.test(s) && !dm });
+    out.items.push({ id: l.contentId, title: (md && md.title && md.title.content) || '', author: author || '', dur: dm ? toSec(dm[1]) : 0, live: /LIVE/.test(s) && !dm, ago });
+    return;
+  }
+  if (node.playlistVideoRenderer && node.playlistVideoRenderer.videoId) {
+    const v = node.playlistVideoRenderer;
+    const info = text(v.videoInfo).split(/\s*[•·]\s*/);
+    if (v.isPlayable !== false) out.items.push({
+      id: v.videoId, title: text(v.title), author: text(v.shortBylineText),
+      dur: +v.lengthSeconds || toSec(text(v.lengthText)), live: false,
+      ago: info.find(x => /전$|ago$/.test(x)) || ''
+    });
+    return;
+  }
+  // playlists (library page)
+  if (node.lockupViewModel && node.lockupViewModel.contentId && /PLAYLIST|PODCAST/.test(node.lockupViewModel.contentType || '')) {
+    const l = node.lockupViewModel, md = l.metadata && l.metadata.lockupMetadataViewModel;
+    const s = JSON.stringify(l.contentImage || {});
+    const cnt = /"text":"([^"]*\d[^"]*(?:동영상|videos?))"/.exec(s);
+    out.lists.push({ id: l.contentId, title: (md && md.title && md.title.content) || '', count: cnt ? cnt[1] : '' });
+    return;
+  }
+  const pr = node.gridPlaylistRenderer || node.playlistRenderer;
+  if (pr && pr.playlistId) {
+    out.lists.push({ id: pr.playlistId, title: text(pr.title), count: text(pr.videoCountShortText) || text(pr.videoCountText) || (pr.videoCount ? pr.videoCount + '개' : '') });
     return;
   }
   if (node.continuationCommand && node.continuationCommand.token) out.next = node.continuationCommand.token;
   for (const k in node) walk(node[k], out);
 }
 
-async function search(query, next, fetchFn = fetch) {
-  const body = { context: { client: CLIENT } };
-  if (next) body.continuation = next; else { body.query = query; body.params = decodeURIComponent(VIDEOS_ONLY); }
-  const r = await fetchFn('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+async function api(endpoint, body, fetchFn, extraHeaders) {
+  const r = await fetchFn('https://www.youtube.com/youtubei/v1/' + endpoint + '?prettyPrint=false', {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       'X-YouTube-Client-Name': '1',
       'X-YouTube-Client-Version': CLIENT.clientVersion,
-      'Origin': 'https://www.youtube.com'
+      'X-Origin': 'https://www.youtube.com',
+      ...(extraHeaders || {})
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify({ context: { client: CLIENT }, ...body })
   });
-  if (!r.ok) throw new Error('search HTTP ' + r.status);
+  if (!r.ok) throw new Error(endpoint + ' HTTP ' + r.status);
   const d = await r.json();
-  const out = { items: [], next: null };
+  const out = { items: [], lists: [], next: null };
   walk(d, out);
   const seen = new Set();
   out.items = out.items.filter(v => v.title && !seen.has(v.id) && seen.add(v.id));
+  const seenL = new Set();
+  out.lists = out.lists.filter(v => v.title && !seenL.has(v.id) && seenL.add(v.id));
   return out;
 }
 
-module.exports = { search };
+// Logged-in browse (library playlists / playlist contents). headers = auth headers from main.
+function browse(browseId, next, fetchFn, headers) {
+  return api('browse', next ? { continuation: next } : { browseId }, fetchFn, headers);
+}
+
+async function search(query, next, fetchFn = fetch, headers) {
+  return api('search', next ? { continuation: next } : { query, params: decodeURIComponent(VIDEOS_ONLY) }, fetchFn, headers);
+}
+
+module.exports = { search, browse, api };
