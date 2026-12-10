@@ -3,14 +3,21 @@
 (() => {
   const S = chrome.storage.session;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  let cur = null, want = { vol: 70, rate: 1, play: true }, timer = null, stateCb = () => {};
+  let loadingTicks = 0, cur = null, want = { vol: 70, rate: 1, play: true }, timer = null, stateCb = () => {};
 
   async function ytTab() {
     const { ytTab } = await S.get('ytTab');
     if (!ytTab) return null;
     try { await chrome.tabs.get(ytTab); return ytTab; } catch (e) { return null; }
   }
-  async function openYT(url) {
+  // one YouTube window only: calls are queued so two clicks can't open two windows
+  let ytLock = Promise.resolve();
+  function openYT(url) {
+    const job = ytLock.then(() => openYTNow(url));
+    ytLock = job.catch(() => {});
+    return job;
+  }
+  async function openYTNow(url) {
     let t = await ytTab();
     if (t) { await chrome.tabs.update(t, { url, muted: false }); return t; }
     let w;
@@ -39,7 +46,11 @@
   // A YouTube page to run logged-in requests from (reuses the player window if it exists).
   async function helperTab() {
     let t = await ytTab();
-    if (!t) { t = await openYT('https://www.youtube.com/robots.txt'); }
+    if (!t) {
+      await ytLock;
+      t = await ytTab();
+      if (!t) t = await openYT('https://www.youtube.com/robots.txt');
+    }
     await waitLoaded(t);
     return t;
   }
@@ -138,9 +149,18 @@
     timer = setInterval(async () => {
       if (!cur) return;
       const s = await exec(pageTick, [want, cur]);
+      if (s && s.loading && ++loadingTicks % 16 === 0) {
+        const t = await ytTab();
+        const x = t && await chrome.tabs.get(t).catch(() => null);
+        if (x && x.status === 'complete' && !/\/watch\?/.test(x.url || '')) openYT('https://www.youtube.com/watch?v=' + encodeURIComponent(cur));
+      }
+      if (s && !s.loading) loadingTicks = 0;
       if (s && s.ext) want.play = s.ext === 'played';
       if (s) stateCb({ id: cur, ...s });
-      else stateCb({ id: cur, loading: true });
+      else {
+        stateCb({ id: cur, loading: true });
+        if (++loadingTicks % 6 === 0 && !(await ytTab())) openYT('https://www.youtube.com/watch?v=' + encodeURIComponent(cur));
+      }
     }, 500);
   }
 

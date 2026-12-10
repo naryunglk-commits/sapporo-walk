@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "소리만 플레이어",
   "short_name": "소리만",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "유튜브를 영상·썸네일 없이 소리만 듣는 작은 플레이어",
   "action": { "default_title": "소리만 플레이어" },
   "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
