@@ -3,7 +3,7 @@
 (() => {
   const S = chrome.storage.session;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  let loadingTicks = 0, cur = null, want = { vol: 70, rate: 1, play: true }, timer = null, stateCb = () => {};
+  let unblocking = false, loadingTicks = 0, cur = null, want = { vol: 70, rate: 1, play: true }, timer = null, stateCb = () => {};
 
   async function ytTab() {
     const { ytTab } = await S.get('ytTab');
@@ -25,6 +25,13 @@
     catch (e) { w = await chrome.windows.create({ url, type: 'popup', state: 'minimized' }); }
     t = w.tabs[0].id;
     await S.set({ ytWin: w.id, ytTab: t });
+    // Some Windows setups ignore "minimized" on create: minimize again, also once the page has loaded.
+    const hide = () => chrome.windows.update(w.id, { state: 'minimized' }).catch(() => {});
+    chrome.windows.getCurrent().then(me => chrome.windows.update(me.id, { focused: true })).catch(() => {});
+    [0, 400, 1200, 3000, 6000].forEach(ms => setTimeout(async () => {
+      const x = await chrome.windows.get(w.id).catch(() => null);
+      if (x && x.state !== 'minimized' && !unblocking) hide();
+    }, ms));
     return t;
   }
   async function waitLoaded(t, ms = 20000) {
@@ -79,6 +86,18 @@
   function pageTick(w, id) {
     const p = document.getElementById('movie_player'), v = document.querySelector('video');
     if (document.title !== '메모') document.title = '메모';
+    // Cover the whole YouTube page so no video/thumbnail is ever visible, even if the window pops up.
+    if (!document.getElementById('sori-cover') && document.body) {
+      const c = document.createElement('div');
+      c.id = 'sori-cover';
+      c.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#f4f4f4;color:#999;font:13px sans-serif;display:flex;align-items:center;justify-content:center;cursor:default';
+      c.textContent = '메모';
+      c.addEventListener('click', () => { const vv = document.querySelector('video'); if (vv) vv.play().catch(() => {}); });
+      document.body.appendChild(c);
+      const st = document.createElement('style');
+      st.textContent = 'video{opacity:0!important}';
+      document.head.appendChild(st);
+    }
     if (!p || !v || !p.getCurrentTime) return { loading: true };
     const urlId = new URL(location.href).searchParams.get('v');
     if (urlId && urlId !== id) { try { p.pauseVideo(); } catch (e) {} window.__soriWas = undefined; return { moved: true }; }
@@ -194,12 +213,13 @@
       // Show the YouTube window so one click there allows sound; minimize again once it plays.
       const { ytWin } = await S.get('ytWin');
       if (!ytWin) return;
+      unblocking = true; setTimeout(() => unblocking = false, 60000);
       await chrome.windows.update(ytWin, { state: 'normal', focused: true, width: 520, height: 420 });
       const t0 = Date.now();
       const iv = setInterval(async () => {
         const st = await exec(() => { const v = document.querySelector('video'); return v && !v.paused; });
         if (st || Date.now() - t0 > 60000) {
-          clearInterval(iv);
+          clearInterval(iv); unblocking = false;
           if (st) { chrome.windows.update(ytWin, { state: 'minimized' }).catch(() => {}); const me = await chrome.windows.getCurrent(); chrome.windows.update(me.id, { focused: true }).catch(() => {}); }
         }
       }, 500);

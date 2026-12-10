@@ -166,7 +166,7 @@
     if (s.err) status('재생할 수 없어요: ' + s.err, true);
     else if (s.blocked) showBlocked();
     else if (s.ad) status('광고 끝나길 기다리는 중 (소리 꺼둠)');
-    else if (/불러오는|이어서|광고|자동재생|▶ 재생/.test($('status').textContent) && s.playing) status('');
+    else if (/불러오는|이어서|광고|자동재생|클릭해/.test($('status').textContent) && s.playing) status('');
     $('pp').textContent = s.playing && !s.ended ? '❚❚' : '▶';
     if (s.d && !s.ad) {
       if (!cur.dur || Math.abs(cur.dur - s.d) > 2) { cur.dur = Math.round(s.d); remember(cur); }
@@ -180,7 +180,7 @@
     if ($('unblock')) return;
     $('status').className = 'status err';
     $('status').innerHTML = '크롬이 소리 자동재생을 막았어요. <button class="link" id="unblock">여기 눌러서 한 번만 허용</button>';
-    $('unblock').onclick = () => { status('뜬 유튜브 창에서 ▶ 재생을 한 번 눌러주세요. 그다음부터는 안 물어봐요.'); window.api.unblock(); };
+    $('unblock').onclick = () => { status('뜬 회색 창을 아무 데나 한 번 클릭해 주세요. 그다음부터는 안 물어봐요.'); window.api.unblock(); };
   }
 
   const toggle = () => cur && window.api.cmd('toggle');
