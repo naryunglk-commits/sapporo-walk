@@ -79,7 +79,10 @@ async function api(endpoint, body, fetchFn, extraHeaders) {
     body: JSON.stringify({ context: { client: CLIENT }, ...body })
   });
   if (!r.ok) throw new Error(endpoint + ' HTTP ' + r.status);
-  const d = await r.json();
+  return parse(await r.json());
+}
+
+function parse(d) {
   const out = { items: [], lists: [], next: null };
   walk(d, out);
   const seen = new Set();
@@ -98,4 +101,5 @@ async function search(query, next, fetchFn = fetch, headers) {
   return api('search', next ? { continuation: next } : { query, params: decodeURIComponent(VIDEOS_ONLY) }, fetchFn, headers);
 }
 
-module.exports = { search, browse, api };
+if (typeof module !== 'undefined' && module.exports) module.exports = { search, browse, api, parse, CLIENT };
+else self.ytlib = { search, browse, api, parse, CLIENT };
