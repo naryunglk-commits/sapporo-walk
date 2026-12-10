@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>메모</title>
+<style>
+  :root { --fg:#333; --dim:#888; --line:#e6e6e6; --bg:#fafafa; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font:13px/1.45 "Segoe UI", "Malgun Gothic", -apple-system, sans-serif; user-select:none; }
+  body { display:flex; flex-direction:column; }
+  button { font:inherit; color:var(--fg); background:#fff; border:1px solid #ccc; border-radius:4px; padding:2px 8px; cursor:pointer; }
+  button:hover { background:#f0f0f0; }
+  button.on { background:#e4e4e4; }
+  input[type=search] { flex:1; min-width:0; padding:5px 8px; border:1px solid #ccc; border-radius:4px; font:inherit; background:#fff; user-select:text; }
+  select { font:inherit; font-size:12px; border:1px solid #ccc; border-radius:4px; background:#fff; color:var(--fg); }
+  input[type=range] { accent-color:#777; margin:0; height:14px; }
+
+  /* controller (top) */
+  .bar { padding:7px 10px 6px; border-bottom:1px solid #ddd; background:#fff; flex:none; }
+  .now { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; height:17px; }
+  .ctl { display:flex; align-items:center; gap:5px; margin-top:3px; }
+  .ctl button { font-size:12px; padding:1px 6px; min-width:28px; }
+  #seek { flex:1; min-width:40px; }
+  #vol { flex:1; min-width:50px; max-width:120px; }
+  .time { font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+
+  /* lower part */
+  .main { flex:1; overflow:auto; padding:8px 10px 10px; }
+  form { display:flex; gap:6px; }
+  .status { font-size:12px; color:var(--dim); min-height:18px; margin-top:4px; }
+  .status.err { color:#a44; }
+  ul { list-style:none; margin:0; padding:0; }
+  li { padding:5px 4px; border-bottom:1px solid var(--line); cursor:pointer; display:flex; gap:8px; align-items:baseline; }
+  li:hover { background:#f2f2f2; }
+  li.on { background:#ebebeb; }
+  .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { color:var(--dim); font-size:12px; white-space:nowrap; }
+  .sub { font-size:12px; color:var(--dim); margin:6px 0 2px; display:flex; justify-content:space-between; }
+  .link { background:none; border:none; padding:0; color:var(--dim); text-decoration:underline; cursor:pointer; font-size:12px; }
+  .more { width:100%; margin-top:8px; color:var(--dim); }
+  .help { font-size:12px; color:var(--dim); padding:10px 2px; }
+
+  body.compact .main { display:none; }
+  body.compact .bar { border-bottom:none; }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <div class="now" id="now">재생 중인 것 없음</div>
+    <div class="ctl">
+      <button id="pp" title="재생/일시정지 (스페이스)">▶</button>
+      <button id="back" title="10초 뒤로 (←)">-10</button>
+      <button id="fwd" title="30초 앞으로 (→)">+30</button>
+      <select id="rate" title="배속">
+        <option value="0.75">0.75x</option><option value="1">1x</option><option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option><option value="1.75">1.75x</option><option value="2">2x</option>
+      </select>
+      <span class="time">🔈</span><input type="range" id="vol" min="0" max="100" value="70" title="음량">
+      <button id="top" title="항상 위에">📌</button>
+      <button id="mini" title="작게 / 크게">▁</button>
+    </div>
+    <div class="ctl">
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <span class="time" id="time">0:00 / 0:00</span>
+    </div>
+  </div>
+
+  <div class="main">
+    <form id="f" autocomplete="off">
+      <input type="search" id="q" placeholder="유튜브 검색 (또는 주소 붙여넣기)">
+      <button type="submit">검색</button>
+    </form>
+    <div class="status" id="status"></div>
+    <div id="list"></div>
+  </div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const status = (t, err) => { $('status').textContent = t || ''; $('status').className = 'status' + (err ? ' err' : ''); };
+  const idFrom = s => { const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/.exec(s.trim()); return m ? m[1] : null; };
+
+  let results = [], nextTok = null, lastQ = '', cur = null, st = {}, seeking = false, busy = false;
+
+  // ---------- list ----------
+  const row = (v, i, src) => {
+    const pos = LS.get('pos', {})[v.id];
+    const tm = v.live ? 'LIVE' : pos && v.dur ? fmt(pos) + ' / ' + fmt(v.dur) : v.dur ? fmt(v.dur) : '';
+    const meta = [v.author, tm].filter(Boolean).join(' · ');
+    return `<li class="${cur && v.id === cur.id ? 'on' : ''}" data-src="${src}" data-i="${i}"><span class="t" title="${esc(v.title)}">${esc(v.title)}</span><span class="meta">${esc(meta)}</span></li>`;
+  };
+  function showResults() {
+    $('list').innerHTML = results.length
+      ? '<ul>' + results.map((v, i) => row(v, i, 'r')).join('') + '</ul>' + (nextTok ? '<button class="more" id="more">더 보기</button>' : '')
+      : '<div class="help">결과가 없어요.</div>';
+  }
+  function showRecent() {
+    const rec = LS.get('recent', []);
+    $('list').innerHTML = rec.length
+      ? '<div class="sub"><span>최근 들은 것</span><button class="link" id="clr">지우기</button></div><ul>' + rec.map((v, i) => row(v, i, 'h')).join('') + '</ul>'
+      : '<div class="help">검색하면 제목만 나와요. 누르면 소리만 재생돼요.<br><br>스페이스 = 재생/정지 · Esc = 바로 정지 · ← → = 10초 이동<br>▁ 버튼 = 컨트롤러만 남기고 작게</div>';
+  }
+  const refresh = () => results.length ? showResults() : showRecent();
+
+  async function doSearch(q, more) {
+    if (busy) return; busy = true;
+    status(more ? '불러오는 중…' : '검색 중…');
+    const r = await window.api.search(q, more ? nextTok : null);
+    busy = false;
+    if (r.error) { status('검색이 안 돼요. 인터넷 연결을 확인해 주세요. (' + r.error + ')', true); return; }
+    if (more) { const seen = new Set(results.map(x => x.id)); results = results.concat(r.items.filter(x => !seen.has(x.id))); }
+    else { results = r.items; $('list').parentElement.scrollTop = 0; }
+    nextTok = r.next; lastQ = q; status(''); showResults();
+  }
+
+  $('f').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = $('q').value.trim();
+    if (!q) { results = []; showRecent(); return; }
+    const id = idFrom(q);
+    if (id) { $('q').value = ''; play({ id, title: '유튜브 (' + id + ')', author: '', dur: 0 }); return; }
+    nextTok = null; doSearch(q, false);
+  });
+  $('q').addEventListener('input', () => { if (!$('q').value) { results = []; showRecent(); } });
+  $('list').addEventListener('click', e => {
+    if (e.target.id === 'more') return doSearch(lastQ, true);
+    if (e.target.id === 'clr') { LS.set('recent', []); LS.set('pos', {}); return showRecent(); }
+    const li = e.target.closest('li'); if (!li) return;
+    const v = (li.dataset.src === 'h' ? LS.get('recent', []) : results)[+li.dataset.i];
+    if (v) play(v);
+  });
+
+  // ---------- playback ----------
+  function remember(v) {
+    const rec = LS.get('recent', []).filter(x => x.id !== v.id);
+    rec.unshift({ id: v.id, title: v.title, author: v.author, dur: v.dur || 0 });
+    LS.set('recent', rec.slice(0, 40));
+  }
+  function savePos(t) {
+    if (!cur) return;
+    const pos = LS.get('pos', {});
+    if (t > 15 && (!cur.dur || t < cur.dur - 20)) pos[cur.id] = Math.floor(t); else delete pos[cur.id];
+    const k = Object.keys(pos); if (k.length > 80) delete pos[k[0]];
+    LS.set('pos', pos);
+  }
+  async function play(v) {
+    if (cur && st.t) savePos(st.t);
+    cur = { ...v }; st = {}; remember(cur);
+    $('now').textContent = v.title + (v.author ? ' — ' + v.author : '');
+    $('now').title = $('now').textContent;
+    const start = LS.get('pos', {})[v.id] || 0;
+    status(start ? fmt(start) + '부터 이어서 들어요' : '불러오는 중…');
+    refresh();
+    await window.api.play(v.id, start);
+  }
+
+  let lastSave = 0, stuck = 0;
+  window.api.onState(s => {
+    if (s.error) { status(s.error, true); return; }
+    if (!cur || s.id !== cur.id) return;
+    if (s.loading) { if (++stuck === 30) status('불러오는 게 늦어요… 잠시만요', true); return; }
+    stuck = 0;
+    if (s.moved) return;
+    st = s;
+    if (s.err) status('재생할 수 없어요: ' + s.err, true);
+    else if (s.ad) status('광고 끝나길 기다리는 중 (소리 꺼둠)');
+    else if (/불러오는|이어서|광고/.test($('status').textContent) && s.t > 0.5) status('');
+    $('pp').textContent = s.playing && !s.ended ? '❚❚' : '▶';
+    if (s.d && !s.ad) {
+      if (!cur.dur || Math.abs(cur.dur - s.d) > 2) { cur.dur = Math.round(s.d); remember(cur); }
+      if (!seeking) { $('seek').value = Math.round(s.t / s.d * 1000); $('time').textContent = fmt(s.t) + ' / ' + fmt(s.d); }
+      if (Date.now() - lastSave > 5000) { lastSave = Date.now(); savePos(s.ended ? 0 : s.t); }
+    }
+  });
+
+  const toggle = () => cur && window.api.cmd('toggle');
+  const skip = n => cur && window.api.cmd('skip', n);
+  $('pp').onclick = toggle;
+  $('back').onclick = () => skip(-10);
+  $('fwd').onclick = () => skip(30);
+  $('seek').addEventListener('input', () => { seeking = true; if (st.d) $('time').textContent = fmt($('seek').value / 1000 * st.d) + ' / ' + fmt(st.d); });
+  $('seek').addEventListener('change', () => { if (cur && st.d) window.api.cmd('seek', $('seek').value / 1000 * st.d); setTimeout(() => seeking = false, 700); });
+
+  $('rate').value = String(LS.get('rate', 1));
+  window.api.cmd('rate', +$('rate').value);
+  $('rate').onchange = () => { LS.set('rate', +$('rate').value); window.api.cmd('rate', +$('rate').value); };
+  $('vol').value = LS.get('vol', 70);
+  window.api.cmd('vol', +$('vol').value);
+  $('vol').oninput = () => { LS.set('vol', +$('vol').value); window.api.cmd('vol', +$('vol').value); };
+
+  const setTop = on => { $('top').classList.toggle('on', on); window.api.ontop(on); LS.set('top', on); };
+  setTop(LS.get('top', false));
+  $('top').onclick = () => setTop(!$('top').classList.contains('on'));
+  const setMini = on => { document.body.classList.toggle('compact', on); $('mini').textContent = on ? '▢' : '▁'; window.api.compact(on); LS.set('mini', on); };
+  if (LS.get('mini', false)) setMini(true);
+  $('mini').onclick = () => setMini(!document.body.classList.contains('compact'));
+
+  window.api.onKey(k => { if (k === 'toggle') toggle(); });
+  document.addEventListener('keydown', e => {
+    const a = document.activeElement;
+    if (e.key === 'Escape') { if (cur) window.api.cmd('pause'); return; }
+    if (a && (a.tagName === 'INPUT' && a.type !== 'range' || a.tagName === 'SELECT')) return;
+    if (e.key === ' ') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); skip(-10); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); skip(10); }
+  });
+  window.addEventListener('beforeunload', () => { if (st.t) savePos(st.t); });
+
+  showRecent();
+})();
+</script>
+</body>
+</html>

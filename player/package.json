@@ -1,0 +1,35 @@
+{
+  "name": "sori-player",
+  "productName": "SoriPlayer",
+  "version": "1.0.0",
+  "description": "유튜브 소리만 듣는 작은 플레이어",
+  "main": "main.js",
+  "author": "naryung",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "selftest": "electron . --selftest",
+    "dist": "electron-builder --win nsis portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.memo.soriplayer",
+    "productName": "SoriPlayer",
+    "files": ["main.js", "preload.js", "yt.js", "ui.html", "build/icon.png"],
+    "directories": { "output": "dist", "buildResources": "build" },
+    "win": { "icon": "build/icon.ico", "artifactName": "${productName}-${version}-${arch}-${target}.${ext}" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "소리만 플레이어",
+      "language": "1042",
+      "artifactName": "SoriPlayer-Setup-${version}.${ext}"
+    },
+    "portable": { "artifactName": "SoriPlayer-Portable-${version}.${ext}" }
+  }
+}
