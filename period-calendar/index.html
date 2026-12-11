@@ -124,7 +124,7 @@
     <button class="btn red" id="shareBtn">공유 링크 보내기</button>
   </div>
   <p class="empty" id="shareMsg"></p>
-  <p class="empty">기록이 바뀌면 링크를 다시 보내주세요. 기록은 링크 안에만 담기고 어떤 서버에도 저장되지 않아요.</p>
+  <p class="empty" id="shareNote"></p>
 </div>
 
 <div class="panel hide" id="tab-records">
@@ -150,7 +150,7 @@ const KEY='period-cal-v1',PKEY='period-cal-partner';
 let partner=null; // 파트너 모드일 때 받은 스냅샷
 const own=Object.assign({periodDays:[],hospital:{},len:5,cycle:28,name:''},JSON.parse(localStorage.getItem(KEY)||'{}'));
 let S=own;
-const save=()=>{if(!partner)localStorage.setItem(KEY,JSON.stringify(own))};
+const save=()=>{if(!partner){localStorage.setItem(KEY,JSON.stringify(own));pushLive()}};
 const pad=n=>String(n).padStart(2,'0');
 const ds=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
@@ -275,11 +275,40 @@ async function unpack(t){
   return JSON.parse(new TextDecoder().decode(raw));
 }
 ownerName.value=own.name||'';ownerName.onchange=()=>{own.name=ownerName.value.trim();save()};
+// ---- 실시간 공유 (Firebase). 아래 설정값이 있으면 켜지고, 없으면 링크에 기록을 담는 방식으로 동작해요.
+const FIREBASE_CONFIG=null;
+const FB_BASE='https://www.gstatic.com/firebasejs/13.5.0/';
+let fb=null;
+async function fbInit(){
+  if(fb)return fb;
+  const [{initializeApp},{getAuth,signInAnonymously},{getFirestore,doc,setDoc,onSnapshot}]=await Promise.all(
+    ['firebase-app.js','firebase-auth.js','firebase-firestore.js'].map(f=>import(FB_BASE+f)));
+  const app=initializeApp(FIREBASE_CONFIG);await signInAnonymously(getAuth(app));
+  const db=getFirestore(app);
+  fb={ref:id=>doc(db,'calendars',id),setDoc,onSnapshot};return fb;
+}
+function snapshot(){ // 파트너에게 보이는 것만 (숨긴 병원 기록 제외)
+  const hosp={};if(own.shareHosp!==false)for(const[k,v]of Object.entries(own.hospital))if(!v.private)hosp[k]={name:v.name||'',memo:v.memo||''};
+  return {n:own.name||'',t:todayS,u:Date.now(),p:[...own.periodDays].sort(),h:hosp,l:own.len,c:own.cycle};
+}
+let pushT;
+function pushLive(now){
+  if(!FIREBASE_CONFIG||!own.cid)return Promise.resolve();
+  clearTimeout(pushT);
+  return new Promise(res=>{pushT=setTimeout(async()=>{try{const f=await fbInit();await f.setDoc(f.ref(own.cid),snapshot());liveOk=true}catch(e){liveOk=false;console.warn(e)}res()},now?0:800)});
+}
+let liveOk=null;
+shareHosp.checked=own.shareHosp!==false;shareHosp.onchange=()=>{own.shareHosp=shareHosp.checked;save()};
+shareNote.textContent=FIREBASE_CONFIG?'한 번 보내면 그 뒤로는 내가 기록할 때마다 파트너 화면에도 바로 바뀌어요. 파트너는 보기만 할 수 있어요.':'기록이 바뀌면 링크를 다시 보내주세요. 기록은 링크 안에만 담기고 어떤 서버에도 저장되지 않아요.';
 shareBtn.onclick=async()=>{
-  const hosp={};if(shareHosp.checked)for(const[k,v]of Object.entries(own.hospital))if(!v.private)hosp[k]={name:v.name,memo:v.memo};
-  const snap={n:own.name||'',t:todayS,p:[...own.periodDays].sort(),h:hosp,l:own.len,c:own.cycle};
-  const url=location.origin+location.pathname+'#v='+await pack(snap);
-  const text=`${own.name||'내'} 정혈캘린더 (${fmt(todayS)} 기준)`;
+  let url;
+  if(FIREBASE_CONFIG){
+    if(!own.cid){const a=new Uint8Array(18);crypto.getRandomValues(a);own.cid=b64u(a);localStorage.setItem(KEY,JSON.stringify(own))}
+    shareMsg.textContent='연결 중…';await pushLive(true);
+    if(!liveOk){shareMsg.textContent='서버에 연결하지 못했어요. 인터넷을 확인하고 다시 눌러주세요.';return}
+    url=location.origin+location.pathname+'#c='+own.cid;
+  }else url=location.origin+location.pathname+'#v='+await pack(snapshot());
+  const text=FIREBASE_CONFIG?`${own.name||"내"} 정혈캘린더 (실시간 보기)`:`${own.name||"내"} 정혈캘린더 (${fmt(todayS)} 기준)`;
   try{if(navigator.share){await navigator.share({title:text,url});shareMsg.textContent='보냈어요.';return}}catch(e){if(e.name==='AbortError')return}
   try{await navigator.clipboard.writeText(url);shareMsg.textContent='링크를 복사했어요. 카톡에 붙여넣어 보내주세요.'}
   catch(e){prompt('이 링크를 복사해서 보내주세요',url)}
@@ -290,21 +319,31 @@ async function init(){
   if(im){try{const o=await unpack(im[1]);const set=new Set(own.periodDays);(o.p||[]).forEach(d=>set.add(d));own.periodDays=[...set].sort();
     Object.assign(own.hospital,o.h||{});save();localStorage.removeItem(PKEY);history.replaceState(null,'',location.pathname);
     importMsg=`기록 ${(o.p||[]).length}일을 가져왔어요.`}catch(e){importMsg='가져오기에 실패했어요. 링크를 다시 확인해주세요.'}}
-  const m=location.hash.match(/v=([\w-]+)/);
+  const m=location.hash.match(/[#&]v=([\w-]+)/),c=location.hash.match(/[#&]c=([\w-]+)/);
   if(m){try{const o=await unpack(m[1]);localStorage.setItem(PKEY,JSON.stringify(o))}catch(e){}}
+  if(c){const old=JSON.parse(localStorage.getItem(PKEY)||'{}');localStorage.setItem(PKEY,JSON.stringify(old.cid===c[1]?old:{cid:c[1]}))}
+  if(m||c)history.replaceState(null,'',location.pathname);
   const saved=localStorage.getItem(PKEY);
-  // 링크로 열었거나, 내 기록이 없는 기기(파트너 폰)에 받은 스냅샷이 있으면 보기 전용
-  if(saved&&(m||!own.periodDays.length)){
+  // 링크로 열었거나, 내 기록이 없는 기기(파트너 폰)에 받은 기록이 있으면 보기 전용
+  if(saved&&(m||c||!own.periodDays.length)){
     const o=JSON.parse(saved);
-    partner=o;S={periodDays:o.p||[],hospital:o.h||{},len:o.l||5,cycle:o.c||28};
+    partner=o;applyPartner(o);
     document.body.classList.add('partner');
-    document.querySelector('header h1').textContent=`🌸 ${o.n?o.n+"의 캘린더":"정혈캘린더"}`;
-    pBanner.textContent=`보기 전용이에요 · ${fmt(o.t)} 기준 기록. 새 링크를 받으면 그걸로 다시 열어주세요.`;
+    if(o.cid&&FIREBASE_CONFIG){
+      pBanner.textContent='보기 전용 · 실시간 연결 중…';
+      fbInit().then(f=>f.onSnapshot(f.ref(o.cid),d=>{const x=d.data();if(!x)return;
+        const keep={cid:o.cid,...x};localStorage.setItem(PKEY,JSON.stringify(keep));applyPartner(keep);render();
+        const u=new Date(x.u||Date.now());pBanner.textContent=`보기 전용 · 실시간으로 보고 있어요 (마지막 변경 ${u.getMonth()+1}/${u.getDate()} ${pad(u.getHours())}:${pad(u.getMinutes())})`},
+        ()=>{pBanner.textContent='보기 전용 · 연결이 끊겼어요. 마지막으로 받은 기록을 보여줘요.'}))
+      .catch(()=>{pBanner.textContent='보기 전용 · 인터넷 연결이 없어서 마지막으로 받은 기록을 보여줘요.'});
+    }else pBanner.textContent=`보기 전용이에요 · ${o.t?fmt(o.t)+' 기준 기록. ':''}새 링크를 받으면 그걸로 다시 열어주세요.`;
   }
   render();
   if(importMsg)summary.insertAdjacentHTML('afterbegin',`<div style="color:var(--green);font-weight:700">✓ ${importMsg}</div>`);
 }
 let importMsg='';
+function applyPartner(o){S={periodDays:o.p||[],hospital:o.h||{},len:o.l||5,cycle:o.c||28};
+  document.querySelector('header h1').textContent=`🌸 ${o.n?o.n+"의 캘린더":"정혈캘린더"}`}
 init();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
