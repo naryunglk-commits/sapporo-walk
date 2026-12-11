@@ -285,6 +285,11 @@ shareBtn.onclick=async()=>{
   catch(e){prompt('이 링크를 복사해서 보내주세요',url)}
 };
 async function init(){
+  // 다른 앱 기록 가져오기 링크: #import=... (내 기록에 합쳐요)
+  const im=location.hash.match(/import=([\w-]+)/);
+  if(im){try{const o=await unpack(im[1]);const set=new Set(own.periodDays);(o.p||[]).forEach(d=>set.add(d));own.periodDays=[...set].sort();
+    Object.assign(own.hospital,o.h||{});save();localStorage.removeItem(PKEY);history.replaceState(null,'',location.pathname);
+    importMsg=`기록 ${(o.p||[]).length}일을 가져왔어요.`}catch(e){importMsg='가져오기에 실패했어요. 링크를 다시 확인해주세요.'}}
   const m=location.hash.match(/v=([\w-]+)/);
   if(m){try{const o=await unpack(m[1]);localStorage.setItem(PKEY,JSON.stringify(o))}catch(e){}}
   const saved=localStorage.getItem(PKEY);
@@ -297,7 +302,9 @@ async function init(){
     pBanner.textContent=`보기 전용이에요 · ${fmt(o.t)} 기준 기록. 새 링크를 받으면 그걸로 다시 열어주세요.`;
   }
   render();
+  if(importMsg)summary.insertAdjacentHTML('afterbegin',`<div style="color:var(--green);font-weight:700">✓ ${importMsg}</div>`);
 }
+let importMsg='';
 init();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
