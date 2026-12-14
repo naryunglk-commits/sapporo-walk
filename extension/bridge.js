@@ -20,18 +20,16 @@
   async function openYTNow(url) {
     let t = await ytTab();
     if (t) { await chrome.tabs.update(t, { url, muted: false }); return t; }
+    // Small window in the bottom-right corner. Chrome won't start playback in a window that was never
+    // on screen, so it stays visible (just a grey "메모" box) until sound starts, then gets minimized.
+    const W = 200, H = 120, sc = window.screen;
+    const pos = { left: Math.max(0, (sc.availLeft || 0) + sc.availWidth - W - 8), top: Math.max(0, (sc.availTop || 0) + sc.availHeight - H - 8) };
     let w;
-    try { w = await chrome.windows.create({ url, type: 'popup', state: 'minimized', focused: false }); }
-    catch (e) { w = await chrome.windows.create({ url, type: 'popup', state: 'minimized' }); }
+    try { w = await chrome.windows.create({ url, type: 'popup', focused: false, width: W, height: H, ...pos }); }
+    catch (e) { w = await chrome.windows.create({ url, type: 'popup', width: W, height: H }); }
     t = w.tabs[0].id;
     await S.set({ ytWin: w.id, ytTab: t });
-    // Some Windows setups ignore "minimized" on create: minimize again, also once the page has loaded.
-    const hide = () => chrome.windows.update(w.id, { state: 'minimized' }).catch(() => {});
     chrome.windows.getCurrent().then(me => chrome.windows.update(me.id, { focused: true })).catch(() => {});
-    [0, 400, 1200, 3000, 6000].forEach(ms => setTimeout(async () => {
-      const x = await chrome.windows.get(w.id).catch(() => null);
-      if (x && x.state !== 'minimized' && !unblocking) hide();
-    }, ms));
     return t;
   }
   async function waitLoaded(t, ms = 20000) {
@@ -87,7 +85,9 @@
     const p = document.getElementById('movie_player'), v = document.querySelector('video');
     if (document.title !== '메모') document.title = '메모';
     // Cover the whole YouTube page so no video/thumbnail is ever visible, even if the window pops up.
-    if (!document.getElementById('sori-cover') && document.body) {
+    const cov = document.getElementById('sori-cover');
+    if (cov) cov.textContent = w.needClick ? '▶ 여기를 한 번 클릭' : '메모';
+    if (!cov && document.body) {
       const c = document.createElement('div');
       c.id = 'sori-cover';
       c.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#f4f4f4;color:#999;font:13px sans-serif;display:flex;align-items:center;justify-content:center;cursor:default';
@@ -163,7 +163,35 @@
     return ytlib.parse(r.data);
   }
 
+  let lastT = -1, stall = 0, lastWinCheck = 0;
+  async function ytWinState() {
+    const { ytWin } = await S.get('ytWin');
+    const x = ytWin && await chrome.windows.get(ytWin).catch(() => null);
+    return x ? { id: ytWin, state: x.state } : null;
+  }
+  async function manageWindow(s) {
+    const advancing = s.t > lastT + 0.05 && lastT >= 0;
+    lastT = s.t;
+    if (advancing && s.playing) {
+      stall = 0; want.needClick = false;
+      if (Date.now() - lastWinCheck > 2000) {
+        lastWinCheck = Date.now();
+        const w = await ytWinState();
+        if (w && w.state !== 'minimized') chrome.windows.update(w.id, { state: 'minimized' }).catch(() => {});
+      }
+      return;
+    }
+    if (!want.play || s.ad || s.ended || s.err) { stall = 0; return; }
+    stall++;
+    if (stall === 6 || stall % 40 === 0) {          // stuck ~3s: put the little grey window back on screen
+      const w = await ytWinState();
+      if (w && w.state === 'minimized') chrome.windows.update(w.id, { state: 'normal', focused: false }).catch(() => {});
+    }
+    if (stall === 14) want.needClick = true;         // still stuck: needs one click in that window
+  }
+
   function startTicker() {
+    lastT = -1; stall = 0;
     clearInterval(timer);
     timer = setInterval(async () => {
       if (!cur) return;
@@ -175,7 +203,8 @@
       }
       if (s && !s.loading) loadingTicks = 0;
       if (s && s.ext) want.play = s.ext === 'played';
-      if (s) stateCb({ id: cur, ...s });
+      if (s && !s.loading && !s.moved) await manageWindow(s);
+      if (s) stateCb({ id: cur, ...s, needClick: want.needClick });
       else {
         stateCb({ id: cur, loading: true });
         if (++loadingTicks % 6 === 0 && !(await ytTab())) openYT('https://www.youtube.com/watch?v=' + encodeURIComponent(cur));

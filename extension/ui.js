@@ -164,9 +164,9 @@
     if (s.moved) { if (!endedHandled) { endedHandled = true; savePos(0); playNext(); } return; }
     st = s;
     if (s.err) status('재생할 수 없어요: ' + s.err, true);
-    else if (s.blocked) showBlocked();
+    else if (s.blocked || s.needClick) showBlocked();
     else if (s.ad) status('광고 끝나길 기다리는 중 (소리 꺼둠)');
-    else if (/불러오는|이어서|광고|자동재생|클릭해/.test($('status').textContent) && s.playing) status('');
+    else if (/불러오는|이어서|광고|막았어요/.test($('status').textContent) && s.playing) status('');
     $('pp').textContent = s.playing && !s.ended ? '❚❚' : '▶';
     if (s.d && !s.ad) {
       if (!cur.dur || Math.abs(cur.dur - s.d) > 2) { cur.dur = Math.round(s.d); remember(cur); }
@@ -177,10 +177,7 @@
   });
 
   function showBlocked() {
-    if ($('unblock')) return;
-    $('status').className = 'status err';
-    $('status').innerHTML = '크롬이 소리 자동재생을 막았어요. <button class="link" id="unblock">여기 눌러서 한 번만 허용</button>';
-    $('unblock').onclick = () => { status('뜬 회색 창을 아무 데나 한 번 클릭해 주세요. 그다음부터는 안 물어봐요.'); window.api.unblock(); };
+    status('크롬이 재생을 막았어요. 화면 오른쪽 아래 작은 회색 창을 한 번 클릭해 주세요.', true);
   }
 
   const toggle = () => cur && window.api.cmd('toggle');
