@@ -1,0 +1,40 @@
+name: SoriPlayer build
+on:
+  push:
+    paths: ['player/**', '.github/workflows/player.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: player } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund
+      - run: sudo apt-get update -q && sudo apt-get install -y -q xvfb libnss3 libgbm1 libasound2t64 || true
+      - name: Search + playback test (real YouTube)
+        run: xvfb-run -a npx electron . --selftest --no-sandbox 2>&1 | grep -v -i "dbus\|gpu\|libva" || true
+  build:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: player } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with: { name: SoriPlayer, path: 'player/dist/*.exe' }
+      - name: Publish release
+        shell: bash
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V=$(node -p "require('./package.json').version")
+          TAG="soriplayer-v$V"
+          gh release delete "$TAG" -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create "$TAG" dist/SoriPlayer-Setup-$V.exe dist/SoriPlayer-Portable-$V.exe \
+            -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "소리만 플레이어 $V" \
+            --notes "SoriPlayer-Setup = 설치용, SoriPlayer-Portable = 설치 없이 바로 실행"

@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>메모</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='1' width='12' height='14' rx='1.5' fill='%23ddd' stroke='%23888'/%3E%3Cpath d='M5 5h6M5 8h6M5 11h4' stroke='%23888'/%3E%3C/svg%3E">
+<style>
+  :root { --fg:#333; --dim:#888; --line:#e4e4e4; --bg:#fafafa; --acc:#555; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--fg);
+    font: 13px/1.45 -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 10px 12px 90px; }
+  form { display:flex; gap:6px; }
+  input[type=search], input[type=text] { flex:1; min-width:0; padding:6px 8px; border:1px solid #ccc; border-radius:4px;
+    font:inherit; background:#fff; color:var(--fg); }
+  button { font:inherit; color:var(--fg); background:#fff; border:1px solid #ccc; border-radius:4px; padding:4px 9px; cursor:pointer; }
+  button:hover { background:#f0f0f0; }
+  .tiny { font-size:12px; color:var(--dim); }
+  .topline { display:flex; justify-content:space-between; align-items:center; margin:6px 0 2px; min-height:18px; }
+  .link { background:none; border:none; padding:0; color:var(--dim); text-decoration:underline; cursor:pointer; font-size:12px; }
+  ul { list-style:none; margin:4px 0 0; padding:0; }
+  li.row { padding:6px 4px; border-bottom:1px solid var(--line); cursor:pointer; display:flex; gap:8px; align-items:baseline; }
+  li.row:hover { background:#f2f2f2; }
+  li.row.on { background:#ececec; }
+  .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .meta { color:var(--dim); font-size:12px; white-space:nowrap; }
+  .more { display:block; width:100%; margin-top:8px; color:var(--dim); }
+  .msg { color:var(--dim); padding:10px 2px; }
+  .err { color:#a44; }
+
+  /* settings */
+  .set { border:1px solid var(--line); background:#fff; border-radius:4px; padding:8px 10px; margin-top:8px; display:none; }
+  .set.open { display:block; }
+  .set ol { margin:4px 0 6px 18px; padding:0; }
+  .set a { color:var(--acc); }
+
+  /* player bar */
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid #ddd;
+    padding:5px 10px; display:none; }
+  .bar.show { display:block; }
+  .bar .in { max-width:640px; margin:0 auto; }
+  .now { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ctl { display:flex; align-items:center; gap:6px; margin-top:3px; }
+  .ctl button { padding:1px 7px; font-size:12px; min-width:28px; }
+  .ctl select { font:inherit; font-size:12px; border:1px solid #ccc; border-radius:4px; background:#fff; color:var(--fg); padding:1px 2px; }
+  input[type=range] { accent-color:#777; height:14px; margin:0; }
+  #seek { flex:1; min-width:60px; }
+  #vol { width:60px; }
+  .time { font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .bar.mini .now { display:none; }
+
+  /* hidden video: kept off-screen (not display:none, so it keeps playing) */
+  #ytbox { position:fixed; left:-10000px; top:0; width:200px; height:200px; overflow:hidden; opacity:0; pointer-events:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <form id="f" autocomplete="off">
+    <input type="search" id="q" placeholder="검색 (또는 유튜브 주소 붙여넣기)">
+    <button type="submit">검색</button>
+  </form>
+  <div class="topline">
+    <span class="tiny" id="status"></span>
+    <button class="link" id="setBtn" type="button">설정</button>
+  </div>
+
+  <div class="set" id="set">
+    <div class="tiny" style="margin-bottom:6px">
+      평소엔 키 없이 검색돼요. 검색이 자꾸 실패하면 무료 유튜브 API 키를 넣어 주세요 (한 번만 하면 돼요).
+    </div>
+    <ol class="tiny">
+      <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">구글 클라우드</a>에서 프로젝트 만들기 (이름 아무거나)</li>
+      <li><a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> 들어가서 <b>사용</b> 누르기</li>
+      <li><a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">사용자 인증 정보</a> → <b>사용자 인증 정보 만들기</b> → <b>API 키</b></li>
+      <li>나온 키를 아래에 붙여넣기</li>
+    </ol>
+    <div style="display:flex; gap:6px">
+      <input type="text" id="key" placeholder="API 키 (선택)">
+      <button type="button" id="keySave">저장</button>
+    </div>
+    <div class="tiny" style="margin-top:8px; display:flex; gap:14px; flex-wrap:wrap">
+      <label><input type="checkbox" id="optMini"> 컨트롤러 더 작게 (제목 숨김)</label>
+      <button class="link" id="clearRecent" type="button">최근 들은 목록 지우기</button>
+    </div>
+    <div class="tiny" style="margin-top:6px">단축키: 스페이스 = 재생/정지, Esc = 바로 정지, ← → = 10초 이동</div>
+  </div>
+
+  <div id="list"></div>
+</div>
+
+<div class="bar" id="bar">
+  <div class="in">
+    <div class="now" id="now"></div>
+    <div class="ctl">
+      <button id="pp" title="재생/일시정지">▶</button>
+      <button id="back" title="10초 뒤로">-10</button>
+      <button id="fwd" title="30초 앞으로">+30</button>
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <span class="time" id="time">0:00 / 0:00</span>
+      <select id="rate" title="배속">
+        <option value="0.75">0.75x</option>
+        <option value="1" selected>1x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+        <option value="1.75">1.75x</option>
+        <option value="2">2x</option>
+      </select>
+      <input type="range" id="vol" min="0" max="100" value="70" title="음량">
+    </div>
+  </div>
+</div>
+
+<div id="ytbox"><div id="yt"></div></div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem('memo.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('memo.' + k, JSON.stringify(v)); } catch {} }
+  };
+
+  // ---------- helpers ----------
+  const fmt = s => {
+    s = Math.max(0, Math.floor(s || 0));
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+  };
+  const isoDur = d => { // PT1H2M3S
+    const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d || '');
+    return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+  };
+  const decode = s => { const t = document.createElement('textarea'); t.innerHTML = s || ''; return t.value; };
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const status = (t, isErr) => { $('status').textContent = t || ''; $('status').className = 'tiny' + (isErr ? ' err' : ''); };
+  const idFrom = s => {
+    s = s.trim();
+    if (/^[\w-]{11}$/.test(s)) return null; // plain 11-char words could be a search; only accept URLs
+    const m = /(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/.exec(s);
+    return m ? m[1] : null;
+  };
+  const timeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+  const getJSON = async (url, ms = 8000) => {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctl.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(t); }
+  };
+
+  // ---------- search providers ----------
+  // 1) YouTube Data API (if the user saved a key) – most reliable
+  async function searchYT(q, page) {
+    const key = LS.get('key', '');
+    const u = 'https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=20&q='
+      + encodeURIComponent(q) + '&key=' + encodeURIComponent(key) + (page ? '&pageToken=' + encodeURIComponent(page) : '');
+    const d = await getJSON(u, 10000);
+    const items = (d.items || []).filter(i => i.id && i.id.videoId).map(i => ({
+      id: i.id.videoId, title: decode(i.snippet.title), author: decode(i.snippet.channelTitle),
+      live: i.snippet.liveBroadcastContent === 'live', dur: 0
+    }));
+    if (items.length) { // durations (cheap call)
+      try {
+        const v = await getJSON('https://www.googleapis.com/youtube/v3/videos?part=contentDetails&id='
+          + items.map(i => i.id).join(',') + '&key=' + encodeURIComponent(key), 8000);
+        const map = {}; (v.items || []).forEach(x => map[x.id] = isoDur(x.contentDetails.duration));
+        items.forEach(i => i.dur = map[i.id] || 0);
+      } catch {}
+    }
+    return { items, next: d.nextPageToken || null };
+  }
+
+  // 2) Public no-key mirrors (Invidious / Piped). Raced; the first that answers wins.
+  const INV = ['https://inv.nadeko.net', 'https://invidious.nerdvpn.de', 'https://invidious.f5.si',
+    'https://yewtu.be', 'https://iv.melmac.space', 'https://invidious.privacyredirect.com',
+    'https://inv.tux.pizza', 'https://invidious.jing.rocks', 'https://iv.ggtyler.dev', 'https://invidious.reallyaweso.me'];
+  const PIPED = ['https://pipedapi.kavin.rocks', 'https://api.piped.private.coffee', 'https://pipedapi.adminforge.de',
+    'https://pipedapi.leptons.xyz', 'https://pipedapi.nosebs.ru', 'https://pipedapi.reallyaweso.me'];
+  let invList = null;
+  async function invInstances() {
+    if (invList) return invList;
+    invList = INV.slice();
+    try {
+      const d = await getJSON('https://api.invidious.io/instances.json?sort_by=health', 5000);
+      d.forEach(([, i]) => { if (i && i.api && i.cors && i.type === 'https' && !invList.includes(i.uri)) invList.push(i.uri); });
+    } catch {}
+    return invList;
+  }
+  const invSearch = async (base, q, page) => {
+    const d = await getJSON(base + '/api/v1/search?type=video&q=' + encodeURIComponent(q) + '&page=' + (page || 1));
+    if (!Array.isArray(d)) throw new Error('bad');
+    return {
+      items: d.filter(x => x.type === 'video' && x.videoId).map(x => ({
+        id: x.videoId, title: x.title, author: x.author, dur: x.lengthSeconds || 0, live: !!x.liveNow
+      })),
+      next: { p: 'inv', base, page: (page || 1) + 1 }
+    };
+  };
+  const pipedSearch = async (base, q, token) => {
+    const d = token
+      ? await getJSON(base + '/nextpage/search?q=' + encodeURIComponent(q) + '&filter=videos&nextpage=' + encodeURIComponent(token))
+      : await getJSON(base + '/search?q=' + encodeURIComponent(q) + '&filter=videos');
+    if (!d || !Array.isArray(d.items)) throw new Error('bad');
+    return {
+      items: d.items.filter(x => x.url && /v=/.test(x.url)).map(x => ({
+        id: /v=([\w-]{11})/.exec(x.url)[1], title: x.title, author: x.uploaderName, dur: x.duration > 0 ? x.duration : 0, live: x.duration === -1
+      })),
+      next: d.nextpage ? { p: 'piped', base, page: d.nextpage } : null
+    };
+  };
+  async function searchFree(q, next) {
+    if (next) return next.p === 'inv' ? invSearch(next.base, q, next.page) : pipedSearch(next.base, q, next.page);
+    const last = LS.get('lastMirror', null);
+    if (last) { // try the one that worked last time first
+      try { const r = await (last.p === 'inv' ? invSearch(last.base, q) : pipedSearch(last.base, q)); if (r.items.length) return r; } catch {}
+    }
+    const insts = await invInstances();
+    const tries = [
+      ...insts.map(b => invSearch(b, q).then(r => { if (!r.items.length) throw 0; LS.set('lastMirror', { p: 'inv', base: b }); return r; })),
+      ...PIPED.map(b => pipedSearch(b, q).then(r => { if (!r.items.length) throw 0; LS.set('lastMirror', { p: 'piped', base: b }); return r; }))
+    ];
+    return await timeout(Promise.any(tries), 15000);
+  }
+
+  // ---------- UI: list ----------
+  let results = [], nextTok = null, lastQ = '', curId = null, searching = false;
+
+  function rowHTML(v, i, src) {
+    const meta = [v.author, v.live ? 'LIVE' : (v.dur ? fmt(v.dur) : '')].filter(Boolean).join(' · ');
+    return `<li class="row${v.id === curId ? ' on' : ''}" data-src="${src}" data-i="${i}">
+      <span class="t" title="${esc(v.title)}">${esc(v.title)}</span><span class="meta">${esc(meta)}</span></li>`;
+  }
+  function renderResults() {
+    if (!results.length) { $('list').innerHTML = '<div class="msg">결과가 없어요.</div>'; return; }
+    $('list').innerHTML = '<ul>' + results.map((v, i) => rowHTML(v, i, 'r')).join('') + '</ul>'
+      + (nextTok ? '<button class="more" id="moreBtn">더 보기</button>' : '');
+  }
+  function renderRecent() {
+    const rec = LS.get('recent', []);
+    if (!rec.length) { $('list').innerHTML = '<div class="msg">검색하면 제목만 나와요. 누르면 소리만 재생돼요.</div>'; return; }
+    $('list').innerHTML = '<div class="tiny" style="margin-top:6px">최근 들은 것</div><ul>'
+      + rec.map((v, i) => {
+        const pos = LS.get('pos', {})[v.id];
+        const meta = [v.author, pos && v.dur ? fmt(pos) + ' / ' + fmt(v.dur) : (v.dur ? fmt(v.dur) : '')].filter(Boolean).join(' · ');
+        return `<li class="row${v.id === curId ? ' on' : ''}" data-src="h" data-i="${i}"><span class="t" title="${esc(v.title)}">${esc(v.title)}</span><span class="meta">${esc(meta)}</span></li>`;
+      }).join('') + '</ul>';
+  }
+
+  async function doSearch(q, more) {
+    if (searching) return;
+    searching = true;
+    status(more ? '불러오는 중…' : '검색 중…');
+    try {
+      const useKey = !!LS.get('key', '');
+      const r = useKey ? await searchYT(q, more ? nextTok : null) : await searchFree(q, more ? nextTok : null);
+      if (more) { const seen = new Set(results.map(x => x.id)); results = results.concat(r.items.filter(x => !seen.has(x.id))); }
+      else results = r.items;
+      nextTok = r.next; lastQ = q;
+      renderResults(); status('');
+    } catch (e) {
+      console.warn(e);
+      const useKey = !!LS.get('key', '');
+      status(useKey ? '검색 실패: API 키를 확인해 주세요 (설정).' : '지금 무료 검색 서버가 다 바빠요. 잠시 뒤 다시 하거나, 설정에서 API 키를 넣어 주세요.', true);
+      if (!more && !useKey) $('set').classList.add('open');
+    } finally { searching = false; }
+  }
+
+  $('f').addEventListener('submit', e => {
+    e.preventDefault();
+    const q = $('q').value.trim();
+    if (!q) { results = []; renderRecent(); return; }
+    const id = idFrom(q);
+    if (id) { play({ id, title: '유튜브 영상 (' + id + ')', author: '', dur: 0 }); $('q').value = ''; return; }
+    nextTok = null; doSearch(q, false);
+  });
+  $('q').addEventListener('input', () => { if (!$('q').value) { results = []; renderRecent(); } });
+  $('list').addEventListener('click', e => {
+    if (e.target.id === 'moreBtn') { doSearch(lastQ, true); return; }
+    const li = e.target.closest('li.row'); if (!li) return;
+    const v = (li.dataset.src === 'h' ? LS.get('recent', []) : results)[+li.dataset.i];
+    if (v) play(v);
+  });
+
+  // settings
+  $('setBtn').onclick = () => $('set').classList.toggle('open');
+  $('key').value = LS.get('key', '');
+  $('keySave').onclick = () => {
+    LS.set('key', $('key').value.trim());
+    status($('key').value.trim() ? 'API 키 저장됨' : 'API 키 지움 (무료 검색 사용)');
+    $('set').classList.remove('open');
+  };
+  $('optMini').checked = LS.get('mini', false);
+  const applyMini = () => $('bar').classList.toggle('mini', $('optMini').checked);
+  $('optMini').onchange = () => { LS.set('mini', $('optMini').checked); applyMini(); };
+  applyMini();
+  $('clearRecent').onclick = () => { LS.set('recent', []); LS.set('pos', {}); if (!results.length) renderRecent(); status('지웠어요'); };
+
+  // ---------- player (YouTube iframe, hidden) ----------
+  let player = null, ready = false, pending = null, cur = null, seeking = false;
+
+  window.onYouTubeIframeAPIReady = () => {
+    player = new YT.Player('yt', {
+      width: 200, height: 200,
+      playerVars: { playsinline: 1, controls: 0, disablekb: 1, rel: 0, iv_load_policy: 3, fs: 0, origin: location.origin },
+      events: {
+        onReady: () => { ready = true; player.setVolume(+$('vol').value); if (pending) { const p = pending; pending = null; load(p); } },
+        onStateChange: e => {
+          const s = e.data;
+          $('pp').textContent = s === YT.PlayerState.PLAYING || s === YT.PlayerState.BUFFERING ? '❚❚' : '▶';
+          if (s === YT.PlayerState.PLAYING) {
+            player.setPlaybackRate(+$('rate').value);
+            const d = player.getDuration();
+            if (cur && d && !cur.dur) { cur.dur = d; remember(cur); }
+          }
+          if (s === YT.PlayerState.ENDED && cur) { savePos(0); }
+        },
+        onError: e => {
+          const m = { 2: '잘못된 주소예요', 5: '재생할 수 없는 영상이에요', 100: '없거나 비공개 영상이에요', 101: '이 영상은 외부 재생이 막혀 있어요', 150: '이 영상은 외부 재생이 막혀 있어요', 153: '이 영상은 외부 재생이 막혀 있어요' };
+          status(m[e.data] || '재생 오류 (' + e.data + ')', true);
+          $('pp').textContent = '▶';
+        }
+      }
+    });
+  };
+  const tag = document.createElement('script');
+  tag.src = 'https://www.youtube.com/iframe_api';
+  tag.onerror = () => status('유튜브에 연결할 수 없어요 (회사 네트워크에서 막혔을 수 있어요).', true);
+  document.head.appendChild(tag);
+
+  function remember(v) {
+    let rec = LS.get('recent', []).filter(x => x.id !== v.id);
+    rec.unshift({ id: v.id, title: v.title, author: v.author, dur: v.dur || 0 });
+    LS.set('recent', rec.slice(0, 30));
+  }
+  function savePos(t) {
+    if (!cur) return;
+    const pos = LS.get('pos', {});
+    if (t > 15) pos[cur.id] = Math.floor(t); else delete pos[cur.id];
+    const keys = Object.keys(pos); if (keys.length > 60) delete pos[keys[0]];
+    LS.set('pos', pos);
+  }
+  function load(v) {
+    const start = LS.get('pos', {})[v.id] || 0;
+    const resume = start > 15 && (!v.dur || start < v.dur - 20);
+    player.loadVideoById({ videoId: v.id, startSeconds: resume ? start : 0 });
+    if (resume) status(fmt(start) + '부터 이어서 들어요');
+  }
+  function play(v) {
+    if (cur && ready) savePos(player.getCurrentTime());
+    cur = { ...v }; curId = v.id; remember(cur);
+    $('now').textContent = v.title + (v.author ? ' — ' + v.author : '');
+    $('bar').classList.add('show');
+    status('');
+    document.querySelectorAll('li.row').forEach(li => {
+      const x = (li.dataset.src === 'h' ? LS.get('recent', []) : results)[+li.dataset.i];
+      li.classList.toggle('on', !!x && x.id === curId);
+    });
+    if (ready) load(cur); else { pending = cur; status('플레이어 준비 중…'); }
+  }
+
+  const playing = () => ready && [YT.PlayerState.PLAYING, YT.PlayerState.BUFFERING].includes(player.getPlayerState());
+  const toggle = () => { if (!ready || !cur) return; playing() ? player.pauseVideo() : player.playVideo(); };
+  const skip = s => { if (!ready || !cur) return; player.seekTo(Math.max(0, player.getCurrentTime() + s), true); };
+
+  $('pp').onclick = toggle;
+  $('back').onclick = () => skip(-10);
+  $('fwd').onclick = () => skip(30);
+  $('rate').value = String(LS.get('rate', 1));
+  $('rate').onchange = () => { LS.set('rate', +$('rate').value); if (ready) player.setPlaybackRate(+$('rate').value); };
+  $('vol').value = LS.get('vol', 70);
+  $('vol').oninput = () => { LS.set('vol', +$('vol').value); if (ready) { player.setVolume(+$('vol').value); if (+$('vol').value > 0) player.unMute(); } };
+  $('seek').addEventListener('input', () => {
+    seeking = true;
+    if (ready) $('time').textContent = fmt($('seek').value / 1000 * player.getDuration()) + ' / ' + fmt(player.getDuration());
+  });
+  $('seek').addEventListener('change', () => {
+    if (ready && cur) player.seekTo($('seek').value / 1000 * player.getDuration(), true);
+    seeking = false;
+  });
+
+  let tick = 0;
+  setInterval(() => {
+    if (!ready || !cur) return;
+    const t = player.getCurrentTime() || 0, d = player.getDuration() || 0;
+    if (!seeking) {
+      $('seek').value = d ? Math.round(t / d * 1000) : 0;
+      $('time').textContent = fmt(t) + ' / ' + fmt(d);
+    }
+    if (++tick % 10 === 0 && playing()) savePos(t);
+  }, 500);
+  window.addEventListener('pagehide', () => { if (ready && cur) savePos(player.getCurrentTime()); });
+
+  document.addEventListener('keydown', e => {
+    const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
+    if (e.key === 'Escape') { if (ready && cur) player.pauseVideo(); return; }
+    if (typing) return;
+    if (e.key === ' ') { e.preventDefault(); toggle(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); skip(-10); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); skip(10); }
+  });
+
+  renderRecent();
+})();
+</script>
+</body>
+</html>
