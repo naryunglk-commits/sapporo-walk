@@ -53,10 +53,14 @@
   .cols button:hover { background:none; color:var(--fg); }
   .cols button.on { color:var(--fg); font-weight:600; }
   .c-title { flex:1; min-width:0; }
-  .c-ago { width:58px; flex:none; color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .c-author { width:84px; flex:none; color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .c-dur { width:52px; flex:none; color:var(--dim); font-size:12px; white-space:nowrap; text-align:right; }
+  .c-ago { width:var(--w-ago,58px); flex:none; color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .c-author { width:var(--w-author,84px); flex:none; color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .c-dur { width:var(--w-dur,52px); flex:none; color:var(--dim); font-size:12px; white-space:nowrap; text-align:right; }
   .cols .c-dur { text-align:right; }
+  .cols button { position:relative; overflow:visible; }
+  .grip { position:absolute; left:-7px; top:-2px; bottom:-2px; width:10px; cursor:col-resize; z-index:1; }
+  .grip::after { content:''; position:absolute; left:4px; top:4px; bottom:4px; width:1px; background:#d0d0d0; }
+  .grip:hover::after { background:#888; }
   .hide { display:none !important; }
   .center { text-align:center; padding:24px 0; }
 </style>

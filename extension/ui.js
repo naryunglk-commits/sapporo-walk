@@ -35,7 +35,30 @@
   }
   const COLS = [['title', '제목'], ['ago', '업로드'], ['author', '채널'], ['dur', '길이']];
   const header = () => '<div class="cols">' + COLS.map(([k, n]) =>
-    `<button class="c-${k}${sort && sort.key === k ? ' on' : ''}" data-sort="${k}">${n}${sort && sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>`).join('') + '</div>';
+    `<button class="c-${k}${sort && sort.key === k ? ' on' : ''}" data-sort="${k}">${k !== 'title' ? `<span class="grip" data-grip="${k}"></span>` : ''}${n}${sort && sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>`).join('') + '</div>';
+
+  // column widths: drag the line between two column names (like a file explorer)
+  const widths = Object.assign({ ago: 58, author: 84, dur: 52 }, LS.get('widths', {}));
+  const applyWidths = () => Object.entries(widths).forEach(([k, w]) => $('list').style.setProperty('--w-' + k, w + 'px'));
+  applyWidths();
+  let drag = null;
+  $('list').addEventListener('mousedown', e => {
+    const g = e.target.closest('[data-grip]'); if (!g) return;
+    e.preventDefault(); e.stopPropagation();
+    drag = { k: g.dataset.grip, x: e.clientX, w: widths[g.dataset.grip] };
+    document.body.style.cursor = 'col-resize';
+  });
+  window.addEventListener('mousemove', e => {
+    if (!drag) return;
+    widths[drag.k] = Math.max(28, Math.min(320, drag.w + (drag.x - e.clientX)));
+    applyWidths();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!drag) return;
+    drag = null; document.body.style.cursor = ''; LS.set('widths', widths);
+    justDragged = Date.now();
+  });
+  let justDragged = 0;
 
   const videoRow = ({ v, i }) => {
     const pos = LS.get('pos', {})[v.id];
@@ -138,6 +161,7 @@
     if (id === 'clr') { LS.set('recent', []); LS.set('pos', {}); return render(); }
     if (id === 'more') return tab === 'search' ? doSearch(search.q, true) : openList(null, true);
     const sb = e.target.closest('[data-sort]');
+    if (sb && (e.target.closest('[data-grip]') || Date.now() - justDragged < 300)) return;
     if (sb) {
       const k = sb.dataset.sort;
       sort = sort && sort.key === k ? { key: k, dir: -sort.dir } : { key: k, dir: k === 'ago' || k === 'dur' ? -1 : 1 };
