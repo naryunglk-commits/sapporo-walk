@@ -18,15 +18,33 @@
   let cur = null, queue = null, st = {}, seeking = false, busy = false;
 
   // ---------- rendering ----------
-  const videoRow = (v, i) => {
+  // ---------- columns + sorting ----------
+  let sort = LS.get('sort', null);          // { key: 'title'|'ago'|'author'|'dur', dir: 1 (▲) | -1 (▼) }
+  const AGO_UNIT = { '초': 1, '분': 60, '시간': 3600, '일': 86400, '주': 604800, '개월': 2592000, '년': 31536000,
+    second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2592000, year: 31536000 };
+  const agoSec = a => { const m = /(\d+)\s*(초|분|시간|일|주|개월|년|second|minute|hour|day|week|month|year)/.exec(a || ''); return m ? +m[1] * AGO_UNIT[m[2]] : Infinity; };
+  const sortVal = (v, k) => k === 'ago' ? -agoSec(v.ago) : k === 'dur' ? (v.live ? Infinity : v.dur || 0) : (v[k] || '');
+  function sorted(items) {
+    const arr = items.map((v, i) => ({ v, i }));
+    if (!sort) return arr;
+    return arr.sort((x, y) => {
+      const a = sortVal(x.v, sort.key), b = sortVal(y.v, sort.key);
+      const c = typeof a === 'string' ? a.localeCompare(b, 'ko') : (a === b ? 0 : a < b ? -1 : 1);
+      return (c || x.i - y.i) * sort.dir;
+    });
+  }
+  const COLS = [['title', '제목'], ['ago', '업로드'], ['author', '채널'], ['dur', '길이']];
+  const header = () => '<div class="cols">' + COLS.map(([k, n]) =>
+    `<button class="c-${k}${sort && sort.key === k ? ' on' : ''}" data-sort="${k}">${n}${sort && sort.key === k ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</button>`).join('') + '</div>';
+
+  const videoRow = ({ v, i }) => {
     const pos = LS.get('pos', {})[v.id];
-    const tm = v.live ? 'LIVE' : pos && v.dur ? fmt(pos) + ' / ' + fmt(v.dur) : v.dur ? fmt(v.dur) : '';
-    const meta = [v.author, tm].filter(Boolean).join(' · ');
-    return `<li class="${cur && v.id === cur.id ? 'on' : ''}" data-v="${i}"><span class="t" title="${esc(v.title)}">${esc(v.title)}</span>`
-      + `${v.ago ? `<span class="ago">${esc(v.ago)}</span>` : ''}<span class="meta">${esc(meta)}</span></li>`;
+    const tm = v.live ? 'LIVE' : pos && v.dur ? fmt(pos) + '/' + fmt(v.dur) : v.dur ? fmt(v.dur) : '';
+    return `<li class="${cur && v.id === cur.id ? 'on' : ''}" data-v="${i}"><span class="t c-title" title="${esc(v.title)}">${esc(v.title)}</span>`
+      + `<span class="c-ago">${esc((v.ago || '').replace(/^스트리밍 시간:\s*/, ''))}</span><span class="c-author" title="${esc(v.author)}">${esc(v.author)}</span><span class="c-dur">${esc(tm)}</span></li>`;
   };
   const videoList = (items, next) => items.length
-    ? '<ul>' + items.map(videoRow).join('') + '</ul>' + (next ? '<button class="more" id="more">더 보기</button>' : '')
+    ? header() + '<ul>' + sorted(items).map(videoRow).join('') + '</ul>' + (next ? '<button class="more" id="more">더 보기</button>' : '')
     : '<div class="help">영상이 없어요.</div>';
 
   function currentItems() {
@@ -119,6 +137,12 @@
     if (id === 'backLists') { pl = null; status(''); return render(); }
     if (id === 'clr') { LS.set('recent', []); LS.set('pos', {}); return render(); }
     if (id === 'more') return tab === 'search' ? doSearch(search.q, true) : openList(null, true);
+    const sb = e.target.closest('[data-sort]');
+    if (sb) {
+      const k = sb.dataset.sort;
+      sort = sort && sort.key === k ? { key: k, dir: -sort.dir } : { key: k, dir: k === 'ago' || k === 'dur' ? -1 : 1 };
+      LS.set('sort', sort); return render();
+    }
     const li = e.target.closest('li'); if (!li) return;
     if (li.dataset.l != null) return openList(lists[+li.dataset.l], false);
     const items = currentItems(), v = items[+li.dataset.v];

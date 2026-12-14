@@ -48,6 +48,15 @@
   .tabs button.on { color:var(--fg); border-bottom-color:#666; }
   .tabs .sp { flex:1; }
   .ago { color:var(--dim); font-size:12px; white-space:nowrap; }
+  .cols { display:flex; gap:8px; padding:2px 4px; border-bottom:1px solid #d4d4d4; position:sticky; top:0; background:var(--bg); }
+  .cols button { border:none; background:none; padding:2px 0; font-size:12px; color:var(--dim); text-align:left; border-radius:0; }
+  .cols button:hover { background:none; color:var(--fg); }
+  .cols button.on { color:var(--fg); font-weight:600; }
+  .c-title { flex:1; min-width:0; }
+  .c-ago { width:58px; flex:none; color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .c-author { width:84px; flex:none; color:var(--dim); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .c-dur { width:52px; flex:none; color:var(--dim); font-size:12px; white-space:nowrap; text-align:right; }
+  .cols .c-dur { text-align:right; }
   .hide { display:none !important; }
   .center { text-align:center; padding:24px 0; }
 </style>
