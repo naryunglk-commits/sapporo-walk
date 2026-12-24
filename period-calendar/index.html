@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#e8506a">
+<meta name="theme-color" content="#f4f4f5">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="정혈캘린더">
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,53 +11,56 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>나만의 정혈캘린더</title>
 <style>
-  :root{--red:#e8506a;--red-l:#fde3e8;--pred:#f7a9b8;--green:#3aa47a;--green-l:#dff3ea;--blue:#4a74d8;--ink:#2b2b33;--mute:#8a8a96;--bg:#fff8f9;--card:#fff}
+  :root{--red:#d9603c;--red-l:#fbe8e0;--pred:#eba78f;--green:#5a9c4c;--green-l:#eef7e9;--blue:#7a6455;--ink:#333;--mute:#8e8e93;--bg:#f4f4f5;--card:#fff;--line:#ececee}
   *{box-sizing:border-box}
   body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
   header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
-  header h1{font-size:17px;margin:0;white-space:nowrap}
+  header h1{font-size:17px;margin:0;white-space:nowrap;font-weight:700;display:flex;align-items:center;gap:8px}
+  header h1 i{width:10px;height:10px;border-radius:50%;background:var(--red);display:inline-block}
   .nav{display:flex;align-items:center;gap:8px}
-  .nav button{border:0;background:var(--card);border-radius:10px;width:36px;height:36px;font-size:18px;box-shadow:0 1px 3px #0001}
+  .nav button{border:0;background:var(--card);border-radius:10px;width:36px;height:36px;font-size:18px;box-shadow:0 0 0 1px var(--line)}
   .month{font-weight:700;min-width:96px;text-align:center}
-  .summary{margin:4px 16px 12px;padding:12px 14px;background:var(--card);border-radius:14px;box-shadow:0 1px 3px #0001;font-size:14px;line-height:1.6}
+  .summary{margin:4px 12px 12px;padding:14px 16px;background:var(--card);border-radius:18px;font-size:14px;line-height:1.6}
   .summary b{color:var(--red)}
-  .cal{margin:0 12px;background:var(--card);border-radius:16px;padding:8px;box-shadow:0 1px 3px #0001}
+  .summary{overflow:hidden}.sm-l{font-size:14px;color:var(--mute)}.sm-big{font-size:40px;font-weight:400;letter-spacing:-.5px;margin:2px 0 12px}
+  .sm-foot{margin:0 -16px -14px;padding:12px 16px;background:#f7f7f8;font-size:14px;color:#555}
+  .cal{margin:0 12px;background:var(--card);border-radius:18px;padding:8px}
   .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
   .dow{font-size:12px;color:var(--mute);text-align:center;padding:4px 0}
   .day{aspect-ratio:1;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:15px;position:relative;cursor:pointer;user-select:none}
   .day.other{opacity:.3}
   .day.today{outline:2px solid var(--ink)}
-  .day.period{background:var(--red);color:#fff;font-weight:700}
+  .day.period{background:var(--red);color:#fff;font-weight:600}
   .day.pred{background:var(--red-l);color:var(--red);border:1.5px dashed var(--pred)}
   .day.fertile{background:var(--green-l)}
-  .day.ovu{background:var(--green);color:#fff;font-weight:700}
-  .day.sel{box-shadow:0 0 0 3px var(--blue)}
+  .day.ovu{background:var(--green);color:#fff;font-weight:600}
+  .day.sel{box-shadow:0 0 0 2.5px var(--ink)}
   .day.flash{animation:flash 1.2s ease 2}
-  @keyframes flash{50%{box-shadow:0 0 0 5px var(--blue)}}
+  @keyframes flash{50%{box-shadow:0 0 0 5px var(--red)}}
   .dot{position:absolute;bottom:4px;width:6px;height:6px;border-radius:50%;background:var(--blue)}
   .legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--mute);margin:10px 16px}
   .legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;background:var(--c)}
-  .panel{margin:12px;background:var(--card);border-radius:16px;padding:14px;box-shadow:0 1px 3px #0001}
+  .panel{margin:12px;background:var(--card);border-radius:18px;padding:16px}
   .panel h2{font-size:15px;margin:0 0 10px}
   .btns{display:flex;flex-wrap:wrap;gap:8px}
-  .btn{border:0;border-radius:10px;padding:10px 12px;font-size:14px;background:#f1f1f4;color:var(--ink)}
-  .btn.red{background:var(--red);color:#fff}.btn.blue{background:var(--blue);color:#fff}
+  .btn{border:0;border-radius:12px;padding:10px 14px;font-size:14px;background:#f1f1f3;color:var(--ink)}
+  .btn.red{background:var(--red);color:#fff}.btn.blue{background:var(--ink);color:#fff}
   label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
-  input,textarea{width:100%;font:inherit;padding:9px;border:1px solid #ddd;border-radius:10px}
+  input,textarea{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:12px;background:#fafafa}
   textarea{min-height:60px}
-  .rec{padding:10px 0;border-bottom:1px solid #eee;cursor:pointer}
+  .rec{padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
   .rec:last-child{border:0}
   .rec .d{font-size:12px;color:var(--blue);font-weight:700}
   .rec .t{font-size:14px;margin-top:2px}
   .rec .m{font-size:13px;color:var(--mute)}
   .empty{color:var(--mute);font-size:13px}
   .tabs{display:flex;gap:6px;margin:12px 12px 0}
-  .tabs button{flex:1;border:0;border-radius:10px;padding:10px;background:#f1f1f4;font-size:14px}
+  .tabs button{flex:1;border:0;border-radius:12px;padding:10px;background:#e9e9ec;color:var(--ink);font-size:14px}
   .tabs button.on{background:var(--ink);color:#fff}
   .hide{display:none}
   .chk{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:8px}
   .chk input{width:auto}
-  .banner{margin:0 12px 8px;padding:10px 14px;border-radius:12px;background:#eef2fd;color:var(--blue);font-size:13px;line-height:1.5}
+  .banner{margin:0 12px 8px;padding:10px 14px;border-radius:12px;background:var(--card);color:var(--ink);font-size:13px;line-height:1.5}
   .info{font-size:14px;line-height:1.6}
   body.partner .owner{display:none!important}
   body:not(.partner) .partner-only{display:none!important}
@@ -66,7 +69,7 @@
 </head>
 <body>
 <header>
-  <h1>🌸 나만의 정혈캘린더</h1>
+  <h1><i></i><span>나만의 정혈캘린더</span></h1>
   <div class="nav">
     <button id="prev">‹</button><div class="month" id="month"></div><button id="next">›</button>
   </div>
@@ -228,9 +231,8 @@ function render(){
   else{
     const dd=diff(todayS,P.next);
     const nextOvu=[...P.ovu].sort().find(x=>x>=todayS);
-    sm.innerHTML=`다음 생리 예정: <b>${fmt(P.next)}</b> (${dd===0?'오늘':dd+'일 후'})<br>`+
-      (nextOvu?`다음 배란 예정: <b style="color:var(--green)">${fmt(nextOvu)}</b><br>`:'')+
-      `<span class="empty">평균 주기 ${P.c}일 · 평균 기간 ${P.L}일 · 기록 ${starts().length}회</span>`;
+    sm.innerHTML=`<div class="sm-l">월경</div><div class="sm-big">${dd===0?'오늘 시작':dd+'일 전'}</div>`+
+      `<div class="sm-foot">${fmt(P.next)} 시작 예정${nextOvu?` · 배란 <b style="color:var(--green)">${fmt(nextOvu)}</b>`:''}<br><span class="empty">평균 주기 ${P.c}일 · 평균 기간 ${P.L}일 · 기록 ${starts().length}회</span></div>`;
   }
   // day panel
   document.getElementById('dayTitle').textContent=fmt(sel,true);
@@ -384,7 +386,7 @@ codeBtn.onclick=async()=>{
   }catch(e){codeMsg.textContent='불러오지 못했어요. 인터넷을 확인하고 다시 눌러주세요.'}
 };
 function applyPartner(o){S={periodDays:o.p||[],hospital:o.h||{},len:o.l||5,cycle:o.c||28};
-  document.querySelector('header h1').textContent=`🌸 ${o.n?o.n+"의 캘린더":"정혈캘린더"}`}
+  document.querySelector('header h1 span').textContent=o.n?o.n+"의 캘린더":"정혈캘린더"}
 init();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
