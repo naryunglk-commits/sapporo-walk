@@ -276,7 +276,14 @@ async function unpack(t){
 }
 ownerName.value=own.name||'';ownerName.onchange=()=>{own.name=ownerName.value.trim();save()};
 // ---- 실시간 공유 (Firebase). 아래 설정값이 있으면 켜지고, 없으면 링크에 기록을 담는 방식으로 동작해요.
-const FIREBASE_CONFIG=null;
+const FIREBASE_CONFIG={
+  apiKey:"AIzaSyAKAup8aL1y61L07K5ofF2x-f5Zzk-ikDY",
+  authDomain:"period-calendar-9d0e4.firebaseapp.com",
+  projectId:"period-calendar-9d0e4",
+  storageBucket:"period-calendar-9d0e4.firebasestorage.app",
+  messagingSenderId:"766483468539",
+  appId:"1:766483468539:web:ad7658fc89b21b503d605e"
+};
 const FB_BASE='https://www.gstatic.com/firebasejs/13.5.0/';
 let fb=null;
 async function fbInit(){
