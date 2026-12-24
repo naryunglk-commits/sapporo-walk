@@ -132,6 +132,10 @@
   </div>
   <p class="empty" id="shareMsg"></p>
   <p class="empty" id="shareNote"></p>
+  <h2 style="margin-top:18px">위젯 연결</h2>
+  <p class="empty">아이폰 위젯이 이 기록을 읽어가게 하는 코드예요. 눌러서 복사한 뒤 Claude에게 보내주세요.</p>
+  <div class="btns"><button class="btn" id="widgetBtn">위젯 연결 코드 복사</button></div>
+  <p class="empty" id="widgetMsg"></p>
 </div>
 
 <div class="panel hide" id="tab-records">
@@ -314,10 +318,17 @@ function pushLive(now){
 let liveOk=null;
 shareHosp.checked=own.shareHosp!==false;shareHosp.onchange=()=>{own.shareHosp=shareHosp.checked;save()};
 shareNote.textContent=FIREBASE_CONFIG?'한 번 보내면 그 뒤로는 내가 기록할 때마다 파트너 화면에도 바로 바뀌어요. 파트너는 보기만 할 수 있어요.':'기록이 바뀌면 링크를 다시 보내주세요. 기록은 링크 안에만 담기고 어떤 서버에도 저장되지 않아요.';
+function ensureCid(){if(!own.cid){const a=new Uint8Array(18);crypto.getRandomValues(a);own.cid=b64u(a);localStorage.setItem(KEY,JSON.stringify(own))}return own.cid}
+widgetBtn.onclick=async()=>{
+  if(!FIREBASE_CONFIG){widgetMsg.textContent='서버 설정이 없어요.';return}
+  ensureCid();widgetMsg.textContent='연결 중…';await pushLive(true);
+  if(!liveOk){widgetMsg.textContent='서버에 연결하지 못했어요. 인터넷을 확인하고 다시 눌러주세요.';return}
+  try{await navigator.clipboard.writeText(own.cid);widgetMsg.textContent='복사했어요: '+own.cid}catch(e){widgetMsg.textContent='코드: '+own.cid}
+};
 shareBtn.onclick=async()=>{
   let url;
   if(FIREBASE_CONFIG){
-    if(!own.cid){const a=new Uint8Array(18);crypto.getRandomValues(a);own.cid=b64u(a);localStorage.setItem(KEY,JSON.stringify(own))}
+    ensureCid();
     shareMsg.textContent='연결 중…';await pushLive(true);
     if(!liveOk){shareMsg.textContent='서버에 연결하지 못했어요. 인터넷을 확인하고 다시 눌러주세요.';return}
     url=location.origin+location.pathname+'#c='+own.cid;
