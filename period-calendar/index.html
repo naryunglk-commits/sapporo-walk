@@ -3,27 +3,27 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f4f5">
+<meta name="theme-color" content="#e8d9c4">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="정혈캘린더">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png">
 <title>나만의 정혈캘린더</title>
 <style>
-  :root{--red:#d9603c;--red-l:#fbe8e0;--pred:#eba78f;--green:#5a9c4c;--green-l:#eef7e9;--blue:#7a6455;--ink:#333;--mute:#8e8e93;--bg:#f4f4f5;--card:#fff;--line:#ececee}
+  :root{--red:#a4634a;--red-l:#f1ddd0;--pred:#c99a84;--green:#6f7f5c;--green-l:#e7e6d3;--blue:#5a524c;--ink:#4a4440;--mute:#8c8178;--bg:#e8d9c4;--card:#fdf6ea;--line:#eadfce}
   *{box-sizing:border-box}
   body{margin:0;font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;background:var(--bg);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
   header{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 8px}
   header h1{font-size:17px;margin:0;white-space:nowrap;font-weight:700;display:flex;align-items:center;gap:8px}
-  header h1 i{width:10px;height:10px;border-radius:50%;background:var(--red);display:inline-block}
+  header h1 i{width:26px;height:26px;border-radius:7px;background:url(art.jpg) center/cover;display:inline-block}
   .nav{display:flex;align-items:center;gap:8px}
   .nav button{border:0;background:var(--card);border-radius:10px;width:36px;height:36px;font-size:18px;box-shadow:0 0 0 1px var(--line)}
   .month{font-weight:700;min-width:96px;text-align:center}
   .summary{margin:4px 12px 12px;padding:14px 16px;background:var(--card);border-radius:18px;font-size:14px;line-height:1.6}
   .summary b{color:var(--red)}
   .summary{overflow:hidden}.sm-l{font-size:14px;color:var(--mute)}.sm-big{font-size:40px;font-weight:400;letter-spacing:-.5px;margin:2px 0 12px}
-  .sm-foot{margin:0 -16px -14px;padding:12px 16px;background:#f7f7f8;font-size:14px;color:#555}
+  .sm-foot{margin:0 -16px -14px;padding:12px 16px;background:#f5ead9;font-size:14px;color:#5a524c}
   .cal{margin:0 12px;background:var(--card);border-radius:18px;padding:8px}
   .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
   .dow{font-size:12px;color:var(--mute);text-align:center;padding:4px 0}
@@ -43,10 +43,10 @@
   .panel{margin:12px;background:var(--card);border-radius:18px;padding:16px}
   .panel h2{font-size:15px;margin:0 0 10px}
   .btns{display:flex;flex-wrap:wrap;gap:8px}
-  .btn{border:0;border-radius:12px;padding:10px 14px;font-size:14px;background:#f1f1f3;color:var(--ink)}
+  .btn{border:0;border-radius:12px;padding:10px 14px;font-size:14px;background:#efe3d1;color:var(--ink)}
   .btn.red{background:var(--red);color:#fff}.btn.blue{background:var(--ink);color:#fff}
   label{display:block;font-size:13px;color:var(--mute);margin:8px 0 4px}
-  input,textarea{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:12px;background:#fafafa}
+  input,textarea{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:12px;background:#fffaf2}
   textarea{min-height:60px}
   .rec{padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
   .rec:last-child{border:0}
@@ -55,7 +55,7 @@
   .rec .m{font-size:13px;color:var(--mute)}
   .empty{color:var(--mute);font-size:13px}
   .tabs{display:flex;gap:6px;margin:12px 12px 0}
-  .tabs button{flex:1;border:0;border-radius:12px;padding:10px;background:#e9e9ec;color:var(--ink);font-size:14px}
+  .tabs button{flex:1;border:0;border-radius:12px;padding:10px;background:#ddc9b0;color:var(--ink);font-size:14px}
   .tabs button.on{background:var(--ink);color:#fff}
   .hide{display:none}
   .chk{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:8px}
