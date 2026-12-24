@@ -74,6 +74,13 @@
 
 <div class="banner partner-only" id="pBanner"></div>
 <div class="summary" id="summary"></div>
+<div class="panel owner hide" id="codeBox">
+  <h2>예전 기록 불러오기</h2>
+  <p class="empty">Claude가 준 코드를 붙여넣고 불러오기를 누르세요.</p>
+  <input id="codeIn" placeholder="코드 붙여넣기" autocapitalize="off" autocomplete="off">
+  <div class="btns" style="margin-top:8px"><button class="btn red" id="codeBtn">불러오기</button></div>
+  <p class="empty" id="codeMsg"></p>
+</div>
 
 <div class="cal">
   <div class="grid" id="dows"></div>
@@ -288,11 +295,11 @@ const FB_BASE='https://www.gstatic.com/firebasejs/13.5.0/';
 let fb=null;
 async function fbInit(){
   if(fb)return fb;
-  const [{initializeApp},{getAuth,signInAnonymously},{getFirestore,doc,setDoc,onSnapshot}]=await Promise.all(
+  const [{initializeApp},{getAuth,signInAnonymously},{getFirestore,doc,setDoc,getDoc,onSnapshot}]=await Promise.all(
     ['firebase-app.js','firebase-auth.js','firebase-firestore.js'].map(f=>import(FB_BASE+f)));
   const app=initializeApp(FIREBASE_CONFIG);await signInAnonymously(getAuth(app));
   const db=getFirestore(app);
-  fb={ref:id=>doc(db,'calendars',id),setDoc,onSnapshot};return fb;
+  fb={ref:id=>doc(db,'calendars',id),setDoc,getDoc,onSnapshot};return fb;
 }
 function snapshot(){ // 파트너에게 보이는 것만 (숨긴 병원 기록 제외)
   const hosp={};if(own.shareHosp!==false)for(const[k,v]of Object.entries(own.hospital))if(!v.private)hosp[k]={name:v.name||'',memo:v.memo||''};
@@ -345,10 +352,26 @@ async function init(){
       .catch(()=>{pBanner.textContent='보기 전용 · 인터넷 연결이 없어서 마지막으로 받은 기록을 보여줘요.'});
     }else pBanner.textContent=`보기 전용이에요 · ${o.t?fmt(o.t)+' 기준 기록. ':''}새 링크를 받으면 그걸로 다시 열어주세요.`;
   }
+  codeBox.classList.toggle('hide',!!(partner||own.periodDays.length));
   render();
   if(importMsg)summary.insertAdjacentHTML('afterbegin',`<div style="color:var(--green);font-weight:700">✓ ${importMsg}</div>`);
 }
 let importMsg='';
+// 코드로 불러오기: Claude가 나령님 Firebase에 올려둔 기록을 받아 내 기록에 합쳐요. 받은 뒤 서버 사본은 지워요.
+codeBtn.onclick=async()=>{
+  const code=codeIn.value.trim().replace(/^.*[#=]/,'');
+  if(code.length<20){codeMsg.textContent='코드를 끝까지 붙여넣어 주세요.';return}
+  if(!FIREBASE_CONFIG){codeMsg.textContent='서버 설정이 없어요.';return}
+  codeMsg.textContent='불러오는 중…';
+  try{const f=await fbInit();const d=await f.getDoc(f.ref(code));const x=d.exists()?d.data():null;
+    if(!x||!x.full){codeMsg.textContent='코드를 찾지 못했어요. 이미 쓴 코드일 수 있어요.';return}
+    const o=JSON.parse(x.full);const set=new Set(own.periodDays);(o.periodDays||[]).forEach(v=>set.add(v));own.periodDays=[...set].sort();
+    Object.assign(own.hospital,o.hospital||{});if(o.name&&!own.name)own.name=o.name;save();
+    try{await f.setDoc(f.ref(code),{used:true})}catch(e){}
+    codeBox.classList.add('hide');render();
+    summary.insertAdjacentHTML('afterbegin',`<div style="color:var(--green);font-weight:700">✓ 기록 ${(o.periodDays||[]).length}일을 불러왔어요.</div>`);
+  }catch(e){codeMsg.textContent='불러오지 못했어요. 인터넷을 확인하고 다시 눌러주세요.'}
+};
 function applyPartner(o){S={periodDays:o.p||[],hospital:o.h||{},len:o.l||5,cycle:o.c||28};
   document.querySelector('header h1').textContent=`🌸 ${o.n?o.n+"의 캘린더":"정혈캘린더"}`}
 init();
