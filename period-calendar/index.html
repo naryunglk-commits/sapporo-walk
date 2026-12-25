@@ -79,7 +79,7 @@
 <div class="summary" id="summary"></div>
 <div class="panel owner hide" id="codeBox">
   <h2>예전 기록 불러오기</h2>
-  <p class="empty">Claude가 준 코드를 붙여넣고 불러오기를 누르세요.</p>
+  <p class="empty">Claude가 준 코드를 붙여넣고 불러오기를 누르세요. 파트너에게 받은 공유 링크를 붙여넣어도 돼요.</p>
   <input id="codeIn" placeholder="코드 붙여넣기" autocapitalize="off" autocomplete="off">
   <div class="btns" style="margin-top:8px"><button class="btn red" id="codeBtn">불러오기</button></div>
   <p class="empty" id="codeMsg"></p>
@@ -349,7 +349,9 @@ async function init(){
   const m=location.hash.match(/[#&]v=([\w-]+)/),c=location.hash.match(/[#&]c=([\w-]+)/);
   if(m){try{const o=await unpack(m[1]);localStorage.setItem(PKEY,JSON.stringify(o))}catch(e){}}
   if(c){const old=JSON.parse(localStorage.getItem(PKEY)||'{}');localStorage.setItem(PKEY,JSON.stringify(old.cid===c[1]?old:{cid:c[1]}))}
-  if(m||c)history.replaceState(null,'',location.pathname);
+  // 실시간 링크(#c=)는 주소에 남겨둬요: 파트너가 '홈 화면에 추가'하면 이 주소 그대로 저장돼야 해요
+  if(m||c)history.replaceState(null,'',location.pathname+(c?'#c='+c[1]:''));
+  if(c){const ml=document.querySelector('link[rel=manifest]');if(ml)ml.remove()}
   const saved=localStorage.getItem(PKEY);
   // 링크로 열었거나, 내 기록이 없는 기기(파트너 폰)에 받은 기록이 있으면 보기 전용
   if(saved&&(m||c||!own.periodDays.length)){
@@ -372,6 +374,8 @@ async function init(){
 let importMsg='';
 // 코드로 불러오기: Claude가 나령님 Firebase에 올려둔 기록을 받아 내 기록에 합쳐요. 받은 뒤 서버 사본은 지워요.
 codeBtn.onclick=async()=>{
+  const pc=codeIn.value.match(/[#&]c=([\w-]{20,})/);
+  if(pc){localStorage.setItem(PKEY,JSON.stringify({cid:pc[1]}));location.replace(location.pathname+'#c='+pc[1]);location.reload();return}
   const code=codeIn.value.trim().replace(/^.*[#=]/,'');
   if(code.length<20){codeMsg.textContent='코드를 끝까지 붙여넣어 주세요.';return}
   if(!FIREBASE_CONFIG){codeMsg.textContent='서버 설정이 없어요.';return}
