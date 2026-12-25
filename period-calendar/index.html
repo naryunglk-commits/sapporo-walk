@@ -381,6 +381,8 @@ codeBtn.onclick=async()=>{
   if(!FIREBASE_CONFIG){codeMsg.textContent='서버 설정이 없어요.';return}
   codeMsg.textContent='불러오는 중…';
   try{const f=await fbInit();const d=await f.getDoc(f.ref(code));const x=d.exists()?d.data():null;
+    // 공유 코드(파트너 달력)면 보기 전용으로 열어요
+    if(x&&!x.full&&x.p){localStorage.setItem(PKEY,JSON.stringify({cid:code}));location.replace(location.pathname+'#c='+code);location.reload();return}
     if(!x||!x.full){codeMsg.textContent='코드를 찾지 못했어요. 이미 쓴 코드일 수 있어요.';return}
     const o=JSON.parse(x.full);const set=new Set(own.periodDays);(o.periodDays||[]).forEach(v=>set.add(v));own.periodDays=[...set].sort();
     Object.assign(own.hospital,o.hospital||{});if(o.name&&!own.name)own.name=o.name;save();
