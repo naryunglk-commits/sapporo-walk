@@ -350,6 +350,7 @@ namespace ChatSkin
                 wake.WaitOne(700);
             }
             foreach (var r in Rooms.Concat(minis).Concat(main == null ? new Room[0] : new[] { main })) try { Unhide(r); } catch { }
+            try { RescueTray(); } catch { }
             done.Set();
         }
 
@@ -428,18 +429,28 @@ namespace ChatSkin
             return r.L < x + w - 10 && r.R > x + 10 && r.T < y + h - 10 && r.B > y + 10;
         }
 
+        readonly Dictionary<IntPtr, Win32.RECT> homes = new Dictionary<IntPtr, Win32.RECT>(); // where each window belongs
+
+        // Windows that KakaoTalk closed to the tray while they were off screen must not reappear there later.
+        void RescueTray()
+        {
+            foreach (var kv in homes)
+                if (Win32.IsWindow(kv.Key) && Win32.GetWindowRect(kv.Key, out var rc) && !OnScreen(rc))
+                    Win32.SetWindowPos(kv.Key, IntPtr.Zero, kv.Value.L, kv.Value.T, 0, 0, 0x0001 | 0x0004 | 0x0010);
+        }
+
         void Hide(Room r)
         {
             if (Win32.IsIconic(r.Top)) Win32.ShowWindow(r.Top, 4); // a minimized window can't be read
             if (!Win32.GetWindowRect(r.Top, out var rc)) return;
             if (OnScreen(rc))
             {
-                if (!r.Hidden) r.Home = rc; // already hidden = a monitor was added, keep the real place
+                if (!r.Hidden) homes[r.Top] = r.Home = rc; // already hidden = a monitor was added, keep the real place
                 int x = Win32.GetSystemMetrics(76) + Win32.GetSystemMetrics(78) + 200;
                 Win32.SetWindowPos(r.Top, IntPtr.Zero, x, rc.T, 0, 0, 0x0001 | 0x0004 | 0x0010);
                 r.Hidden = false;
             }
-            else if (!r.Hidden && r.Home.R == 0) r.Home = new Win32.RECT { L = 120, T = 80 }; // left over from a crash
+            else if (!r.Hidden && r.Home.R == 0) homes[r.Top] = r.Home = homes.TryGetValue(r.Top, out var h) ? h : new Win32.RECT { L = 120, T = 80 }; // back from the tray, or left over from a crash
             if (!r.Hidden) { try { taskbar?.DeleteTab(r.Top); } catch { } r.Hidden = true; }
         }
 

@@ -104,10 +104,11 @@ Check 'ctrl and wheel change the text size' ((Get-Content "$env:APPDATA\ChatSkin
 Shot 8-zoom
 Start-Process $inst; Start-Sleep 2
 Check 'only one copy runs' (@(Get-Process ChatSkin).Count -eq 1)
+[W]::ShowWindow([W]::FindWindow('EVA_Window_Dblclk', '카카오톡'), 0) | Out-Null; Start-Sleep 2 # closed to the tray
 $app.CloseMainWindow() | Out-Null; Start-Sleep 3
 Check 'app closed' $app.HasExited
 Check 'main window is back' ([W]::Left('카카오톡') -eq 660)
-Check 'real window is back' ([W]::Left('지민') -eq 60)
+Check 'real window is back' ([W]::Left('민서') -eq 200)
 Shot 4-after
 Get-ChildItem out\*.jpg | ForEach-Object { "IMG $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))" }
 $fake.Kill(); Get-Content $log -Encoding UTF8
