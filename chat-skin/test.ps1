@@ -10,7 +10,8 @@ public static class W {
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
   public static void Click(IntPtr h, int x, int y){ var r=new int[4]; GetWindowRect(h,r); SetCursorPos(r[0]+x,r[1]+y); mouse_event(2,0,0,0,IntPtr.Zero); mouse_event(4,0,0,0,IntPtr.Zero); }
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
-  public static void CtrlWheel(int d){ keybd_event(0x11,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(100); mouse_event(0x800,0,0,unchecked((uint)d),IntPtr.Zero); System.Threading.Thread.Sleep(200); keybd_event(0x11,0,2,IntPtr.Zero); }
+  public static void Wheel(int d){ mouse_event(0x800,0,0,unchecked((uint)d),IntPtr.Zero); }
+  public static void CtrlWheel(int d){ keybd_event(0x11,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(100); Wheel(d); System.Threading.Thread.Sleep(200); keybd_event(0x11,0,2,IntPtr.Zero); }
   public static int Left(string t){ var r=new int[4]; GetWindowRect(FindWindow("EVA_Window_Dblclk",t),r); return r[0]; }
 }
 '@
@@ -61,30 +62,33 @@ $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"
 Start-Sleep 2; Shot 0-before
 $app = StartApp $inst
 Start-Sleep 2
+function Log { Get-Content $log -Raw -Encoding UTF8 }
+$m = $app.MainWindowHandle; $gone = [IntPtr]::Zero
 Check 'app is running' (-not $app.HasExited)
-Check 'real window moved off screen' ([W]::Left('지민') -gt [Windows.Forms.Screen]::PrimaryScreen.Bounds.Width)
-Check 'conversation was read' ((Get-Content $log -Raw -Encoding UTF8) -match 'COPIED')
-Check 'clipboard was given back' ([Windows.Forms.Clipboard]::GetText() -eq '내가 복사해 둔 글')
-Check 'my name was learned' ((Get-Content "$env:APPDATA\ChatSkin\me.txt" -Raw -Encoding UTF8) -match '나령')
-Shot 1-group
-$app.Refresh(); [W]::SetForegroundWindow($app.MainWindowHandle) | Out-Null; Start-Sleep 1
-[W]::Click($app.MainWindowHandle, 110, 248); Start-Sleep 3; Shot 1-room
-[Windows.Forms.Clipboard]::SetText('응 7시 좋아!'); [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300
-[Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 6
-$t = Get-Content $log -Raw -Encoding UTF8
-Check 'message was sent once' (([regex]::Matches($t, 'SENT ')).Count -eq 1 -and $t -match '응 7시 좋아!')
-Shot 2-sent
-[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Shot 3-cover
-[Windows.Forms.SendKeys]::SendWait('hello{ENTER}'); Start-Sleep 2
-Check 'nothing is sent while covered' (([regex]::Matches((Get-Content $log -Raw -Encoding UTF8), 'SENT ')).Count -eq 1)
-[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+Check 'open room moved off screen' ([W]::Left('동기 모임 (4)') -gt 1024)
+Check 'only one room stays open' ([W]::FindWindow('EVA_Window_Dblclk', '지민') -eq $gone)
 Check 'main window is tucked away' ([W]::Left('카카오톡') -gt 1024)
-[W]::Click($app.MainWindowHandle, 110, 415); Start-Sleep 3; Say 'to-group'
-Check 'a row in the side bar switches to an open room' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 동기 모임 \(4\): to-group')
-[W]::Click($app.MainWindowHandle, 110, 491); Start-Sleep 3; Say 'to-new'
-Check 'a row in the side bar opens a new room' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 민서: to-new')
-[W]::Click($app.MainWindowHandle, 110, 133); Start-Sleep 1; Say '지민'; Say 'to-search'
-Check 'searching in the side bar opens the room' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 지민: to-search')
+Check 'conversation was read' ((Log) -match 'COPIED')
+Check 'clipboard was given back' ([Windows.Forms.Clipboard]::GetText() -eq '내가 복사해 둔 글')
+Shot 1-group
+[W]::SetForegroundWindow($m) | Out-Null; Start-Sleep 1
+[W]::Click($m, 110, 133); Start-Sleep 1; Say '지민'; Start-Sleep 2
+Check 'my name was learned' ((Get-Content "$env:APPDATA\ChatSkin\me.txt" -Raw -Encoding UTF8) -match '나령')
+Say '응 7시 좋아!'; Start-Sleep 2
+Check 'search opens a room, message sent once' (([regex]::Matches((Log), 'SENT ')).Count -eq 1 -and (Log) -match 'SENT 지민: 응 7시 좋아!')
+Check 'the earlier room was closed' ([W]::FindWindow('EVA_Window_Dblclk', '동기 모임 (4)') -eq $gone)
+Shot 2-sent
+[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+[Windows.Forms.SendKeys]::SendWait('hello{ENTER}'); Start-Sleep 2; Shot 3-cover
+Check 'nothing is sent while covered' (([regex]::Matches((Log), 'SENT ')).Count -eq 1)
+[W]::Click($m, 110, 267); Start-Sleep 2; Say 'back'
+Check 'its entry in the list leads back to the room' ((Log) -match 'SENT 지민: back')
+[W]::Click($m, 110, 600); Start-Sleep 3; Say 'to-group'
+Check 'a row in the strip opens a room' ((Log) -match 'SENT 동기 모임 \(4\): to-group')
+[W]::Click($m, 110, 201); Start-Sleep 1; [W]::Click($m, 110, 267); Start-Sleep 1
+[W]::Click($m, 110, 201); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+[W]::Click($m, 110, 133); Start-Sleep 1; Say '지민'; Start-Sleep 2; Say 'to-search'
+Check 'searching works after covering' ((Log) -match 'SENT 지민: to-search')
 Check 'real list stays hidden' ([W]::Left('카카오톡') -gt 1024)
 Shot 7-newroom
 [W]::Click($app.MainWindowHandle, 600, 300); [W]::CtrlWheel(120); [W]::CtrlWheel(120); Start-Sleep 1

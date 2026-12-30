@@ -75,7 +75,7 @@ static class Fake
             if (find != IntPtr.Zero && m.h == find && m.m == 0x100 && (int)m.w == 13)
             {
                 var s = new StringBuilder(100); GetWindowText(find, s, 100);
-                var hit = wins.Find(x => s.Length > 0 && x.Title.Contains(s.ToString())); if (hit != null) SetForegroundWindow(hit.Top);
+                var hit = wins.Find(x => s.Length > 0 && x.Title.Contains(s.ToString())); if (hit != null) Go(hit.Title);
                 continue;
             }
             var w = wins.Find(x => x.Edit == m.h);
@@ -89,6 +89,19 @@ static class Fake
             }
             TranslateMessage(ref m); DispatchMessage(ref m);
         }
+    }
+
+    [DllImport("user32")] static extern bool IsWindow(IntPtr h);
+    // Brings a room to the front, opening its window again if it was closed.
+    static void Go(string title)
+    {
+        var w = wins.Find(x => x.Title == title);
+        if (w == null || !IsWindow(w.Top))
+        {
+            var lines = w != null ? w.Lines : new List<string> { "[" + title + "] [오후 1:20] 새로 연 방이야" };
+            wins.Remove(w); Make(title, title == "지민" ? 60 : 200, lines); w = wins[wins.Count - 1];
+        }
+        SetForegroundWindow(w.Top);
     }
 
     static void Make(string t, int x, List<string> lines)
@@ -131,8 +144,8 @@ static class Fake
             }
             if (m == 0x203)
             {
-                if (((long)l >> 16) < 70) SetForegroundWindow(wins[1].Top);
-                else { Make("민서", 200, new List<string> { "[민서] [오후 1:20] 새로 연 방이야" }); SetForegroundWindow(wins[2].Top); }
+                if (((long)l >> 16) < 70) Go("동기 모임 (4)");
+                else Go("민서");
                 return IntPtr.Zero;
             }
         }

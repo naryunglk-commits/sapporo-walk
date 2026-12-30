@@ -39,7 +39,9 @@ namespace ChatSkin
         static readonly Brush Bg = B("#FAF9F5"), Side = B("#F5F4ED"), Line = B("#E3E1D7"), Ink = B("#1F1E1D"), Soft = B("#73726C"),
             Bubble = B("#F0EEE6"), Hover = B("#EAE8DF"), Accent = B("#D97757"), White = B("#FFFFFF");
         static readonly FontFamily Sans = new FontFamily("Segoe UI, Malgun Gothic"), Serif = new FontFamily("Georgia, Malgun Gothic");
-        static readonly string[] FakeTitles = { "복습테스트 초안 검토", "선지 길이 순 정렬", "리딩 6~10번 유형 분석", "어휘 예문 힌트 추가", "지문 출처 표기 정리", "발문 대문자 강조 확인", "오답 선지 다시 쓰기", "지문 박스 서식 맞추기" };
+        const string RoomTitle = "복습테스트 초안 검토"; // whatever room is open, it always goes by this name
+        const int RoomRow = 2;                          // and always sits at this place among the made-up conversations
+        const double StripHeight = 90;                  // how much of the real chat list shows
 
         public readonly Kakao Kakao = new Kakao();
         readonly StackPanel recents = new StackPanel(), feed = new StackPanel { MaxWidth = 720, Margin = new Thickness(28, 20, 28, 24) };
@@ -47,7 +49,6 @@ namespace ChatSkin
         readonly TextBlock title = new TextBlock { FontSize = 14, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBox input = new TextBox();
         readonly TextBlock hint = new TextBlock(), notice = new TextBlock();
-        readonly Dictionary<IntPtr, string> aliases = new Dictionary<IntPtr, string>();
         readonly Dictionary<IntPtr, string> drafts = new Dictionary<IntPtr, string>();
         readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatSkin", "me.txt");
         readonly Image listImage = new Image();
@@ -59,7 +60,6 @@ namespace ChatSkin
         readonly TextBox search = new TextBox();
         readonly StackPanel tabs = new StackPanel { Orientation = Orientation.Horizontal };
         readonly System.Windows.Threading.DispatcherTimer searchWait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
-        ScrollViewer openBox;
         TextBlock searchHint;
         double zoom = 1;
         int coverNow = -1;
@@ -123,8 +123,6 @@ namespace ChatSkin
             Border menuRow = null;
             menuRow = Row("설정", () => OpenMenu(menuRow)); menuRow.Margin = new Thickness(8);
             DockPanel.SetDock(menuRow, Dock.Bottom); side.Children.Add(menuRow);
-            var open = openBox = new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false, MaxHeight = 170 };
-            DockPanel.SetDock(open, Dock.Top); side.Children.Add(open);
             foreach (var t in new[] { "채팅", "친구" })
             {
                 int n = t == "친구" ? 0 : 1;
@@ -132,10 +130,10 @@ namespace ChatSkin
                 b.MouseLeftButtonUp += (s, e) => { search.Text = ""; Kakao.Tab(n); };
                 tabs.Children.Add(b);
             }
-            tabs.Margin = new Thickness(18, 14, 0, 6); DockPanel.SetDock(tabs, Dock.Top); side.Children.Add(tabs);
+            tabs.Margin = new Thickness(18, 14, 0, 6); 
             listCap = new TextBlock { Text = "목록 불러오기", FontSize = 12, Foreground = Soft, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(18, 14, 0, 6) };
             listCap.MouseLeftButtonUp += (s, e) => LoadList();
-            DockPanel.SetDock(listCap, Dock.Top); side.Children.Add(listCap);
+            
             listBox = new Border { ClipToBounds = true, Background = Brushes.Transparent, Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand, Child = listImage };
             listImage.Stretch = Stretch.Fill; listImage.HorizontalAlignment = HorizontalAlignment.Left; listImage.VerticalAlignment = VerticalAlignment.Top;
             RenderOptions.SetBitmapScalingMode(listImage, BitmapScalingMode.NearestNeighbor); // drawn pixel for pixel
@@ -149,11 +147,12 @@ namespace ChatSkin
             listBox.MouseWheel += (s, e) =>
             {
                 // First move what is cut off at the bottom of the side bar, then let KakaoTalk scroll its list.
-                double max = Math.Max(0, listImage.Height - listBox.ActualHeight), next = Math.Max(0, Math.Min(max, listTop - e.Delta / 2.0));
+                double max = Math.Max(0, listImage.Height - listBox.ActualHeight), next = Math.Max(0, Math.Min(max, listTop - e.Delta / 120.0 * 70 * zoom)); // about one row a notch
                 if (next != listTop) { listTop = next; listImage.Margin = new Thickness(0, -listTop, 0, 0); } else Kakao.ScrollList(e.Delta);
                 e.Handled = true;
             };
-            side.Children.Add(listBox);
+            foreach (var e in new UIElement[] { listBox, listCap, tabs }) { DockPanel.SetDock(e, Dock.Bottom); side.Children.Add(e); }
+            side.Children.Add(new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false });
             root.Children.Add(new Border { Background = Side, BorderBrush = Line, BorderThickness = new Thickness(0, 0, 1, 0), Child = side });
 
             var main = new DockPanel();
@@ -276,12 +275,6 @@ namespace ChatSkin
         void OnRooms()
         {
             var rooms = Kakao.Rooms;
-            foreach (var r in rooms)
-                if (!aliases.ContainsKey(r.Top))
-                {
-                    var free = FakeTitles.FirstOrDefault(t => !rooms.Any(o => aliases.TryGetValue(o.Top, out var a) && a == t));
-                    aliases[r.Top] = free ?? "새 대화 " + (aliases.Count + 1);
-                }
             if (current != null && !rooms.Contains(current)) current = null;
             if (current == null && rooms.Length > 0 && !cover) { Open(rooms[0]); return; }
             DrawRooms(rooms);
@@ -310,9 +303,9 @@ namespace ChatSkin
         void DrawList()
         {
             bool on = picture != null && !cover;
-            tabs.Visibility = listImage.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            tabs.Visibility = listBox.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             listCap.Visibility = on || cover ? Visibility.Collapsed : Visibility.Visible;
-            openBox.MaxHeight = on ? 210 : double.PositiveInfinity;
+            listBox.Height = StripHeight * zoom;
             if (!on) return;
             double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
             var b = BitmapSource.Create(picture.Width, picture.Height, 96, 96, PixelFormats.Bgra32, null, picture.Pixels, picture.Width * 4); b.Freeze();
@@ -324,31 +317,38 @@ namespace ChatSkin
         {
             DrawList();
             recents.Children.Clear();
-            if (!cover) foreach (var r in rooms)
+            for (int i = 0; i <= covers.Count; i++)
             {
-                var room = r;
-                var row = Row(aliases[r.Top], () => Open(room));
-                if (r.Unread && !(r == current && !cover))
-                {
-                    var g = new DockPanel();
-                    var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = Accent, Margin = new Thickness(6, 0, 0, 0) };
-                    var t = (TextBlock)row.Child; row.Child = null;
-                    DockPanel.SetDock(dot, Dock.Right); g.Children.Add(dot); g.Children.Add(t); row.Child = g;
-                }
-                if (r == current && !cover) { row.Tag = "on"; row.Background = Hover; }
-                if (!cover) { row.ToolTip = r.Title; ToolTipService.SetInitialShowDelay(row, 1200); } // the real name, never while covered
-                row.ContextMenu = new ContextMenu();
-                row.ContextMenu.Items.Add(Item("대화방 닫기", () => Kakao.Close(room)));
-                recents.Children.Add(row);
-            }
-            // Made-up conversations, always there. While covered they are the only thing in the list.
-            for (int i = 0; i < (picture != null && !cover ? Math.Min(4, covers.Count) : covers.Count); i++)
-            {
+                if (i == Math.Min(RoomRow, covers.Count)) recents.Children.Add(RoomEntry());
+                if (i == covers.Count) break;
                 int n = i;
                 var row = Row(covers[n].Title, () => ShowCover(n));
                 if (cover && n == coverNow) { row.Tag = "on"; row.Background = Hover; }
                 recents.Children.Add(row);
             }
+        }
+
+        // The open KakaoTalk room, looking like any other conversation. It stays there while covered; clicking it goes back.
+        Border RoomEntry()
+        {
+            var room = current;
+            var row = Row(RoomTitle, () => SetCover(false));
+            if (!cover) { row.Tag = "on"; row.Background = Hover; }
+            if (room == null) return row;
+            if (room.Unread && cover)
+            {
+                var g = new DockPanel();
+                var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = Accent, Margin = new Thickness(6, 0, 0, 0) };
+                var t = (TextBlock)row.Child; row.Child = null;
+                DockPanel.SetDock(dot, Dock.Right); g.Children.Add(dot); g.Children.Add(t); row.Child = g;
+            }
+            if (!cover)
+            {
+                row.ToolTip = room.Title; ToolTipService.SetInitialShowDelay(row, 1200); // the real name, never while covered
+                row.ContextMenu = new ContextMenu();
+                row.ContextMenu.Items.Add(Item("대화방 닫기", () => Kakao.Close(room)));
+            }
+            return row;
         }
 
         void Open(Room r)
@@ -359,6 +359,7 @@ namespace ChatSkin
             input.Text = drafts.TryGetValue(r.Top, out var d) ? d : ""; input.CaretIndex = input.Text.Length;
             Notice(null);
             Kakao.Select(r);
+            if (Kakao.HideWindows) Kakao.CloseOthers(r);
             LearnName(r);
             DrawRooms(Kakao.Rooms); Render(true); input.Focus();
         }
@@ -429,10 +430,10 @@ namespace ChatSkin
             bool atEnd = toEnd || scroll.VerticalOffset >= scroll.ScrollableHeight - 40;
             feed.Children.Clear();
             if (cover) { title.Text = covers[coverNow].Title; DrawCover(); }
-            else if (current == null) { title.Text = "새 대화"; Empty("무엇을 도와드릴까요?"); }
+            else if (current == null) { title.Text = RoomTitle; Empty("무엇을 도와드릴까요?"); }
             else
             {
-                title.Text = aliases[current.Top];
+                title.Text = RoomTitle;
                 if (current.Messages == null)
                     Empty(current.Failures == 0 ? "불러오는 중..." : "대화를 읽지 못했어요.\n왼쪽 아래 설정에서 '문제 정보 복사'를 눌러 보내 주세요.");
                 else DrawMessages(current.Messages);
