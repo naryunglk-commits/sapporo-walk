@@ -15,6 +15,8 @@ namespace ChatSkin
         public ulong Hash;
         public bool Blank;
 
+        static bool Red(int c) => ((c >> 16) & 255) > 190 && ((c >> 8) & 255) < 110 && (c & 255) < 110;
+
         public static ListPicture Take(IntPtr top, IntPtr list)
         {
             if (!Win32.GetWindowRect(top, out var t) || !Win32.GetWindowRect(list, out var l)) return null;
@@ -44,8 +46,8 @@ namespace ChatSkin
                     if (c != first) p.Blank = false;
                     hash = (hash ^ (uint)c) * 1099511628211;
                     int r = c >> 16, gr = (c >> 8) & 255, b = c & 255;
-                    int max = Math.Max(r, Math.Max(gr, b)), min = Math.Min(r, Math.Min(gr, b));
-                    if (max - min > 90) { r = 217; gr = 119; b = 87; } // unread badges and the like
+                    // Unread badges are solid red. Colored fringes of smoothed text are only a pixel wide, so they turn grey.
+                    if (Red(c) && (i + 2 >= px.Length || Red(px[i + 2]))) { r = 217; gr = 119; b = 87; }
                     else { int v = (r * 3 + gr * 6 + b) / 10; r = v * 245 / 255; gr = v * 244 / 255; b = v * 237 / 255; }
                     px[i] = unchecked((int)0xFF000000) | (r << 16) | (gr << 8) | b;
                 }
