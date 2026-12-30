@@ -91,7 +91,7 @@ Check 'a row in the strip opens a room' ((Log) -match 'SENT 동기 모임 \(4\):
 Check 'searching works after covering' ((Log) -match 'SENT 지민: to-search')
 Check 'real list stays hidden' ([W]::Left('카카오톡') -gt 1024)
 Shot 7-newroom
-[W]::Click($app.MainWindowHandle, 600, 300); [W]::CtrlWheel(120); [W]::CtrlWheel(120); Start-Sleep 1
+[W]::Click($app.MainWindowHandle, 700, 56); [W]::CtrlWheel(120); [W]::CtrlWheel(120); Start-Sleep 1
 Check 'ctrl and wheel change the text size' ((Get-Content "$env:APPDATA\ChatSkin\zoom.txt") -eq '1.2')
 Shot 8-zoom
 Start-Process $inst; Start-Sleep 2
