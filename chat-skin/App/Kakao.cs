@@ -554,7 +554,7 @@ namespace ChatSkin
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.5.0 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.6.0 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
             sb.AppendLine("kakao processes: " + pids.Count + ", rooms: " + Rooms.Length + ", main: " + (main == null ? "no" : main.Hidden ? "hidden" : "shown") + ", list: " + (listBroken ? "blank" : listShown ? "ok" : "none") + ", hide: " + HideWindows + ", last error: " + LastError);
             sb.AppendLine("screen " + Win32.GetSystemMetrics(78) + "x" + Win32.GetSystemMetrics(79));

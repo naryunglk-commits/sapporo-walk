@@ -45,7 +45,7 @@ $h = [W]::FindWindow('EVA_Window', '카카오톡'); [W]::SetForegroundWindow($h)
 [W]::Click($h, 150, 302); Start-Sleep 1
 [Windows.Forms.SendKeys]::SendWait('test1234'); Start-Sleep 1
 Check 'no yellow is visible' ((Yellow) -eq 0)
-Shot 5-login
+Shot 9-login
 [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 2
 Check 'password reached the real box' ((Get-Content $log -Raw -Encoding UTF8) -match 'LOGIN test1234')
 Shot 6-after-login
@@ -78,17 +78,21 @@ Say '응 7시 좋아!'; Start-Sleep 2
 Check 'search opens a room, message sent once' (([regex]::Matches((Log), 'SENT ')).Count -eq 1 -and (Log) -match 'SENT 지민: 응 7시 좋아!')
 Check 'the earlier room was closed' ([W]::FindWindow('EVA_Window_Dblclk', '동기 모임 (4)') -eq $gone)
 Shot 2-sent
-[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
-[Windows.Forms.SendKeys]::SendWait('hello{ENTER}'); Start-Sleep 2; Shot 3-cover
-Check 'nothing is sent while covered' (([regex]::Matches((Log), 'SENT ')).Count -eq 1)
+[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Say 'after-esc'
+Check 'esc does nothing' ((Log) -match 'SENT 지민: after-esc')
+[W]::Click($m, 110, 201); Start-Sleep 1; Say 'hello'; Shot 3-cover
+Check 'nothing is sent from a made-up conversation' (-not ((Log) -match 'hello'))
 [W]::Click($m, 110, 267); Start-Sleep 2; Say 'back'
 Check 'its entry in the list leads back to the room' ((Log) -match 'SENT 지민: back')
+[W]::Click($m, 40, 540); Start-Sleep 1; Shot 4-folded
+Check 'the list folds' ((Get-Content "$env:APPDATA\ChatSkin\list.txt") -eq 'closed')
+[W]::Click($m, 40, 649); Start-Sleep 1; Shot 5-unfolded
+Check 'the list unfolds' ((Get-Content "$env:APPDATA\ChatSkin\list.txt") -eq 'open')
 [W]::Click($m, 110, 600); Start-Sleep 3; Say 'to-group'
 Check 'a row in the strip opens a room' ((Log) -match 'SENT 동기 모임 \(4\): to-group')
-[W]::Click($m, 110, 201); Start-Sleep 1; [W]::Click($m, 110, 267); Start-Sleep 1
-[W]::Click($m, 110, 201); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+[W]::Click($m, 110, 100); Start-Sleep 1; Shot 6-new
 [W]::Click($m, 110, 133); Start-Sleep 1; Say '지민'; Start-Sleep 2; Say 'to-search'
-Check 'searching works after covering' ((Log) -match 'SENT 지민: to-search')
+Check 'searching works from a new chat' ((Log) -match 'SENT 지민: to-search')
 Check 'real list stays hidden' ([W]::Left('카카오톡') -gt 1024)
 Shot 7-newroom
 [W]::Click($app.MainWindowHandle, 700, 56); [W]::CtrlWheel(120); [W]::CtrlWheel(120); Start-Sleep 1

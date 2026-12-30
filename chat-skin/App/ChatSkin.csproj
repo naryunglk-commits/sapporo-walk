@@ -8,7 +8,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DebugType>none</DebugType>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
   </PropertyGroup>
   <ItemGroup Condition="Exists('covers.txt')"><EmbeddedResource Include="covers.txt" LogicalName="covers.txt" /></ItemGroup>
   <ItemGroup>
