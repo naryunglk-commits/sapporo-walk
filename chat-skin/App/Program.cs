@@ -1,0 +1,375 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace ChatSkin
+{
+    static class Program
+    {
+        [STAThread]
+        static void Main()
+        {
+            using (var one = new Mutex(true, "ChatSkin.single", out bool first))
+            {
+                if (!first) return;
+                var app = new Application();
+                var w = new MainWindow();
+                app.DispatcherUnhandledException += (s, e) => { w.Kakao.LastError = e.Exception.Message; e.Handled = true; };
+                app.SessionEnding += (s, e) => w.Kakao.Stop();
+                app.Run(w);
+            }
+        }
+    }
+
+    class MainWindow : Window
+    {
+        static Brush B(string c) { var b = (SolidColorBrush)new BrushConverter().ConvertFromString(c); b.Freeze(); return b; }
+        static readonly Brush Bg = B("#FAF9F5"), Side = B("#F5F4ED"), Line = B("#E3E1D7"), Ink = B("#1F1E1D"), Soft = B("#73726C"),
+            Bubble = B("#F0EEE6"), Hover = B("#EAE8DF"), Accent = B("#D97757"), White = B("#FFFFFF");
+        static readonly FontFamily Sans = new FontFamily("Segoe UI, Malgun Gothic"), Serif = new FontFamily("Georgia, Malgun Gothic");
+        static readonly string[] FakeTitles = { "주간 보고서 문장 다듬기", "엑셀 함수 오류 해결", "회의록 요약 정리", "영문 이메일 교정", "발표 자료 목차 구성", "설문 결과 분석", "일정표 자동화 방법", "안내문 초안 작성" };
+
+        public readonly Kakao Kakao = new Kakao();
+        readonly StackPanel recents = new StackPanel(), feed = new StackPanel { MaxWidth = 720, Margin = new Thickness(28, 20, 28, 24) };
+        readonly ScrollViewer scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        readonly TextBlock title = new TextBlock { FontSize = 14, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBox input = new TextBox();
+        readonly TextBlock hint = new TextBlock(), notice = new TextBlock();
+        readonly Dictionary<IntPtr, string> aliases = new Dictionary<IntPtr, string>();
+        readonly Dictionary<IntPtr, string> drafts = new Dictionary<IntPtr, string>();
+        readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatSkin", "me.txt");
+        Room current;
+        bool cover;
+        string me = "", lastSent;
+
+        public MainWindow()
+        {
+            Title = "Claude"; Width = 1180; Height = 780; MinWidth = 620; MinHeight = 420;
+            Background = Bg; FontFamily = Sans; FontSize = 14; Foreground = Ink; UseLayoutRounding = true;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+            Icon = StarIcon();
+            try { me = File.ReadAllText(settings).Trim(); } catch { }
+            Content = Layout();
+            Kakao.RoomsChanged += () => Dispatcher.BeginInvoke(new Action(OnRooms));
+            Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { if (r == current && !cover) { LearnName(r); Render(); } }));
+            Kakao.SendFinished += (r, ok, info) => Dispatcher.BeginInvoke(new Action(() => OnSent(r, ok, info)));
+            PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape || (e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Escape)) { SetCover(!cover); e.Handled = true; } };
+            Closing += (s, e) => { Hide(); Kakao.Stop(); };
+            Loaded += (s, e) => { input.Focus(); Kakao.Start(); };
+            OnRooms();
+        }
+
+        // ---------- layout ----------
+        UIElement Layout()
+        {
+            var root = new Grid();
+            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(256) });
+            root.ColumnDefinitions.Add(new ColumnDefinition());
+
+            var side = new DockPanel { LastChildFill = true };
+            var brand = new TextBlock { Text = "Claude", FontFamily = Serif, FontSize = 21, Margin = new Thickness(18, 14, 0, 14) };
+            DockPanel.SetDock(brand, Dock.Top); side.Children.Add(brand);
+            var fresh = Row("＋   새 채팅", () => SetCover(true)); fresh.Margin = new Thickness(8, 0, 8, 14);
+            ((TextBlock)fresh.Child).Foreground = Accent;
+            DockPanel.SetDock(fresh, Dock.Top); side.Children.Add(fresh);
+            var cap = new TextBlock { Text = "최근 항목", FontSize = 12, Foreground = Soft, Margin = new Thickness(18, 0, 0, 6) };
+            DockPanel.SetDock(cap, Dock.Top); side.Children.Add(cap);
+            Border menuRow = null;
+            menuRow = Row("설정", () => OpenMenu(menuRow)); menuRow.Margin = new Thickness(8);
+            DockPanel.SetDock(menuRow, Dock.Bottom); side.Children.Add(menuRow);
+            side.Children.Add(new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false });
+            root.Children.Add(new Border { Background = Side, BorderBrush = Line, BorderThickness = new Thickness(0, 0, 1, 0), Child = side });
+
+            var main = new DockPanel();
+            Grid.SetColumn(main, 1); root.Children.Add(main);
+            var top = new Border { Height = 48, Padding = new Thickness(20, 0, 20, 0), Child = title };
+            DockPanel.SetDock(top, Dock.Top); main.Children.Add(top);
+            var foot = Composer(); DockPanel.SetDock(foot, Dock.Bottom); main.Children.Add(foot);
+            scroll.Content = feed; main.Children.Add(scroll);
+            return root;
+        }
+
+        FrameworkElement Composer()
+        {
+            input.AcceptsReturn = false; input.TextWrapping = TextWrapping.Wrap; input.MaxHeight = 160; input.MinHeight = 26;
+            input.BorderThickness = new Thickness(0); input.Background = Brushes.Transparent; input.FontSize = 15; input.Foreground = Ink;
+            input.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            input.FocusVisualStyle = null;
+            System.Windows.Automation.AutomationProperties.SetName(input, "메시지 입력");
+            hint.Text = "답글을 입력하세요..."; hint.FontSize = 15; hint.Foreground = Soft; hint.IsHitTestVisible = false; hint.Margin = new Thickness(3, 1, 0, 0);
+            input.TextChanged += (s, e) => hint.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            input.PreviewKeyDown += (s, e) =>
+            {
+                if (e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Enter && Keyboard.Modifiers == ModifierKeys.None)
+                {
+                    // Enter pressed while a Korean syllable is still being composed: let the IME finish it, then send.
+                    // If the IME also passes the Enter on, the box is already empty and nothing is sent twice.
+                    var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+                    t.Tick += (a, b) => { t.Stop(); Submit(); };
+                    t.Start();
+                    return;
+                }
+                if (e.Key != Key.Enter) return;
+                e.Handled = true;
+                if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) { int i = input.CaretIndex; input.SelectedText = "\n"; input.SelectionLength = 0; input.CaretIndex = i + 1; }
+                else Submit();
+            };
+
+            var box = new Grid(); box.Children.Add(input); box.Children.Add(hint);
+            var bar = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = false };
+            bar.Children.Add(new TextBlock { Text = "＋", FontSize = 17, Foreground = Soft, VerticalAlignment = VerticalAlignment.Center });
+            var send = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(8), Background = Accent, Cursor = Cursors.Hand, ToolTip = "보내기",
+                Child = new TextBlock { Text = "↑", Foreground = White, FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
+            send.MouseLeftButtonUp += (s, e) => Submit();
+            DockPanel.SetDock(send, Dock.Right); bar.Children.Add(send);
+            var model = new TextBlock { Text = "Sonnet 5.6", FontSize = 13, Foreground = Soft, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            DockPanel.SetDock(model, Dock.Right); bar.Children.Add(model);
+
+            var inner = new StackPanel(); inner.Children.Add(box); inner.Children.Add(bar);
+            var card = new Border { Background = White, BorderBrush = Line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20), Padding = new Thickness(16, 14, 12, 10), Child = inner };
+            notice.FontSize = 13; notice.Foreground = B("#A33D22"); notice.Margin = new Thickness(6, 0, 0, 8); notice.TextWrapping = TextWrapping.Wrap; notice.Visibility = Visibility.Collapsed;
+            var all = new StackPanel { MaxWidth = 760, Margin = new Thickness(20, 0, 20, 10) };
+            all.Children.Add(notice); all.Children.Add(card);
+            all.Children.Add(new TextBlock { Text = "Claude는 실수를 할 수 있습니다. 응답을 다시 한번 확인해 주세요.", FontSize = 12, Foreground = Soft, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) });
+            return all;
+        }
+
+        Border Row(string text, Action click)
+        {
+            var b = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7), Background = Brushes.Transparent, Cursor = Cursors.Hand,
+                Child = new TextBlock { Text = text, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis } };
+            b.MouseEnter += (s, e) => { if (b.Tag == null) b.Background = Hover; };
+            b.MouseLeave += (s, e) => { if (b.Tag == null) b.Background = Brushes.Transparent; };
+            b.MouseLeftButtonUp += (s, e) => click();
+            return b;
+        }
+
+        static MenuItem Item(string text, Action a) { var m = new MenuItem { Header = text }; m.Click += (s, e) => a(); return m; }
+
+        void OpenMenu(UIElement at)
+        {
+            var m = new ContextMenu { PlacementTarget = at, Placement = PlacementMode.Top };
+            m.Items.Add(Item(Kakao.HideWindows ? "원래 창 다시 보이기" : "원래 창 숨기기", () => { Kakao.HideWindows = !Kakao.HideWindows; }));
+            m.Items.Add(Item("문제 정보 복사", () => { try { Clipboard.SetText(Kakao.Diagnose()); Notice("문제 정보를 복사했어요. 대화 내용과 이름은 들어 있지 않아요."); } catch { Notice("복사하지 못했어요. 다시 눌러 주세요."); } }));
+            m.Items.Add(new Separator());
+            m.Items.Add(Item("끝내기", Close));
+            m.IsOpen = true;
+        }
+
+        // ---------- rooms ----------
+        void OnRooms()
+        {
+            var rooms = Kakao.Rooms;
+            foreach (var r in rooms)
+                if (!aliases.ContainsKey(r.Top))
+                {
+                    var free = FakeTitles.FirstOrDefault(t => !rooms.Any(o => aliases.TryGetValue(o.Top, out var a) && a == t));
+                    aliases[r.Top] = free ?? "새 대화 " + (aliases.Count + 1);
+                }
+            if (current != null && !rooms.Contains(current)) current = null;
+            if (current == null && rooms.Length > 0 && !cover) { Open(rooms[0]); return; }
+            DrawRooms(rooms);
+            if (current == null) Render();
+        }
+
+        void DrawRooms(Room[] rooms)
+        {
+            recents.Children.Clear();
+            foreach (var r in rooms)
+            {
+                var room = r;
+                var row = Row(aliases[r.Top], () => Open(room));
+                if (r.Unread && !(r == current && !cover))
+                {
+                    var g = new DockPanel();
+                    var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = Accent, Margin = new Thickness(6, 0, 0, 0) };
+                    var t = (TextBlock)row.Child; row.Child = null;
+                    DockPanel.SetDock(dot, Dock.Right); g.Children.Add(dot); g.Children.Add(t); row.Child = g;
+                }
+                if (r == current && !cover) { row.Tag = "on"; row.Background = Hover; }
+                row.ToolTip = r.Title;
+                row.ContextMenu = new ContextMenu();
+                row.ContextMenu.Items.Add(Item("대화방 닫기", () => Kakao.Close(room)));
+                recents.Children.Add(row);
+            }
+            if (cover) { var fake = Row("엑셀 VLOOKUP 오류 해결", () => { }); fake.Tag = "on"; fake.Background = Hover; recents.Children.Insert(0, fake); }
+        }
+
+        void Open(Room r)
+        {
+            if (current != null && !cover) drafts[current.Top] = input.Text;
+            current = r; cover = false;
+            input.Text = drafts.TryGetValue(r.Top, out var d) ? d : ""; input.CaretIndex = input.Text.Length;
+            Notice(null);
+            Kakao.Select(r);
+            LearnName(r);
+            DrawRooms(Kakao.Rooms); Render(true); input.Focus();
+        }
+
+        void SetCover(bool on)
+        {
+            if (on == cover) return;
+            if (on)
+            {
+                if (current != null) drafts[current.Top] = input.Text;
+                cover = true; input.Text = ""; Notice(null); Kakao.Select(null);
+                DrawRooms(Kakao.Rooms); Render(true);
+            }
+            else if (current != null) Open(current);
+            else { cover = false; OnRooms(); Render(true); }
+        }
+
+        // ---------- sending ----------
+        void Submit()
+        {
+            var text = input.Text.Trim();
+            if (text.Length == 0 || cover || current == null) return;
+            input.Text = ""; drafts.Remove(current.Top); lastSent = text; Notice(null);
+            Kakao.Send(current, text);
+        }
+
+        void OnSent(Room r, bool ok, string info)
+        {
+            if (ok) return;
+            if (r == current && !cover) { if (input.Text.Length == 0) { input.Text = lastSent; input.CaretIndex = input.Text.Length; } Notice(info); }
+            else drafts[r.Top] = lastSent;
+        }
+
+        void Notice(string t) { notice.Text = t ?? ""; notice.Visibility = t == null ? Visibility.Collapsed : Visibility.Visible; }
+
+        // ---------- which messages are mine ----------
+        void LearnName(Room r)
+        {
+            if (me.Length > 0 || r.Messages == null) return;
+            var last = r.Messages.LastOrDefault(m => !m.System);
+            if (lastSent != null && last != null && last.Text.Replace("\r", "") == lastSent.Replace("\r", "")) { SaveName(last.Sender); return; }
+            var names = r.Messages.Where(m => !m.System && !string.IsNullOrEmpty(m.Sender)).Select(m => m.Sender).Distinct().ToArray();
+            if (names.Length == 2 && names.Count(n => n == r.Title) == 1) SaveName(names.First(n => n != r.Title));
+        }
+
+        void SaveName(string n)
+        {
+            me = n;
+            try { Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllText(settings, n); } catch { }
+        }
+
+        // ---------- conversation ----------
+        void Render(bool toEnd = false)
+        {
+            bool atEnd = toEnd || scroll.VerticalOffset >= scroll.ScrollableHeight - 40;
+            feed.Children.Clear();
+            if (cover) { title.Text = "엑셀 VLOOKUP 오류 해결"; DrawCover(); }
+            else if (current == null) { title.Text = "새 대화"; Empty("카톡에서 대화방을 열어 두면\n왼쪽 목록에 나타나요."); }
+            else
+            {
+                title.Text = aliases[current.Top];
+                if (current.Messages == null)
+                    Empty(current.Failures == 0 ? "불러오는 중..." : "대화를 읽지 못했어요.\n왼쪽 아래 설정에서 '문제 정보 복사'를 눌러 보내 주세요.");
+                else DrawMessages(current.Messages);
+            }
+            if (atEnd) Dispatcher.BeginInvoke(new Action(scroll.ScrollToEnd), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        void Empty(string t) => feed.Children.Add(new TextBlock { Text = t, FontFamily = Serif, FontSize = 20, Foreground = Soft, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 170, 0, 0), LineHeight = 32 });
+
+        void DrawMessages(List<Msg> all)
+        {
+            var msgs = all.Skip(Math.Max(0, all.Count - 200)).ToList();
+            bool group = msgs.Where(m => !m.System && m.Sender != me).Select(m => m.Sender).Distinct().Count() > 1;
+            string prev = null;
+            foreach (var m in msgs)
+            {
+                if (m.System) { prev = null; continue; }
+                if (m.Sender == me && me.Length > 0) Mine(m.Text, m);
+                else Reply(m.Text, m, group && prev != m.Sender ? m.Sender : null, prev == m.Sender);
+                prev = m.Sender;
+            }
+            if (prev != null && prev != me) Star();
+        }
+
+        void Mine(string text, Msg m)
+        {
+            var t = Body(text, Sans, 15);
+            feed.Children.Add(new Border { Background = Bubble, CornerRadius = new CornerRadius(14), Padding = new Thickness(15, 9, 15, 10), Margin = new Thickness(90, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Right, Child = t, ToolTip = m?.Time });
+        }
+
+        void Reply(string text, Msg m, string label, bool follows)
+        {
+            if (label != null) feed.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Soft, Margin = new Thickness(0, 20, 0, 0) });
+            var t = Body(text, Serif, 16);
+            t.Margin = new Thickness(0, label != null ? 4 : follows ? 9 : 20, 60, 0);
+            if (m != null)
+            {
+                t.ToolTip = m.Time;
+                t.ContextMenu = new ContextMenu();
+                t.ContextMenu.Items.Add(Item("이 사람이 나예요", () => { SaveName(m.Sender); Render(); }));
+            }
+            feed.Children.Add(t);
+        }
+
+        static readonly Regex Url = new Regex(@"https?://[^\s]+", RegexOptions.Compiled);
+
+        static TextBlock Body(string text, FontFamily f, double size)
+        {
+            var t = new TextBlock { FontFamily = f, FontSize = size, LineHeight = size * 1.6, TextWrapping = TextWrapping.Wrap, Foreground = Ink, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Left };
+            int at = 0;
+            foreach (Match m in Url.Matches(text))
+            {
+                if (!Uri.TryCreate(m.Value, UriKind.Absolute, out var u)) continue;
+                t.Inlines.Add(new Run(text.Substring(at, m.Index - at)));
+                var h = new Hyperlink(new Run(m.Value)) { Foreground = Ink };
+                h.Click += (s, e) => { try { System.Diagnostics.Process.Start(u.AbsoluteUri); } catch { } };
+                t.Inlines.Add(h);
+                at = m.Index + m.Length;
+            }
+            t.Inlines.Add(new Run(text.Substring(at)));
+            return t;
+        }
+
+        void DrawCover()
+        {
+            Mine("VLOOKUP 함수에서 자꾸 #N/A 오류가 나와. 값은 분명히 있는데 왜 그럴까?", null);
+            Reply("값이 있는데도 #N/A가 나온다면 대부분 아래 세 가지 중 하나입니다.", null, null, false);
+            Reply("1. 데이터 형식이 다른 경우\n찾는 값은 숫자인데 표에는 텍스트로 저장되어 있으면 서로 다른 값으로 인식합니다. 셀 왼쪽 위에 초록색 삼각형이 있는지 확인해 보세요.", null, null, true);
+            Reply("2. 앞뒤에 공백이 있는 경우\n=VLOOKUP(TRIM(A2), D:F, 3, FALSE) 처럼 TRIM으로 공백을 지우면 해결됩니다.", null, null, true);
+            Reply("3. 찾는 열이 범위의 첫 번째 열이 아닌 경우\nVLOOKUP은 항상 범위의 첫 열에서만 값을 찾습니다. 이때는 XLOOKUP을 쓰는 편이 간단합니다.", null, null, true);
+            Mine("공백 문제였어! 그럼 오류일 때 빈칸으로 보이게 하려면?", null);
+            Reply("IFERROR로 감싸면 됩니다.", null, null, false);
+            Reply("=IFERROR(VLOOKUP(TRIM(A2), D:F, 3, FALSE), \"\")", null, null, true);
+            Reply("값을 찾지 못하면 오류 대신 빈칸이 표시됩니다. 다만 다른 종류의 오류도 함께 숨겨지므로, 먼저 결과가 맞는지 확인한 뒤에 적용하는 것을 권합니다.", null, null, true);
+            Star();
+        }
+
+        // ---------- star ----------
+        static Geometry StarShape(double r)
+        {
+            var g = new GeometryGroup { FillRule = FillRule.Nonzero };
+            for (int i = 0; i < 5; i++) g.Children.Add(new RectangleGeometry(new Rect(-r, -r * 0.1, r * 2, r * 0.2), r * 0.1, r * 0.1, new RotateTransform(i * 36 + 8)));
+            g.Freeze(); return g;
+        }
+        void Star() => feed.Children.Add(new System.Windows.Shapes.Path { Data = StarShape(12), Fill = Accent, Width = 26, Height = 26, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 24, 0, 0) });
+
+        static ImageSource StarIcon()
+        {
+            var v = new DrawingVisual();
+            using (var c = v.RenderOpen())
+            {
+                c.DrawRoundedRectangle(Accent, null, new Rect(0, 0, 64, 64), 14, 14);
+                c.PushTransform(new TranslateTransform(32, 32)); c.DrawGeometry(Bg, null, StarShape(21)); c.Pop();
+            }
+            var b = new RenderTargetBitmap(64, 64, 96, 96, PixelFormats.Pbgra32); b.Render(v); b.Freeze(); return b;
+        }
+    }
+}

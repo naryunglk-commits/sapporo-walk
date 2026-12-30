@@ -1,0 +1,21 @@
+name: ChatSkin test
+on:
+  push:
+    paths: ['chat-skin/**', '.github/workflows/chat-skin.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults: { run: { working-directory: chat-skin } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build App -c Release -v q
+      - run: dotnet build FakeChat -c Release -v q
+      - name: Test against the fake chat window
+        shell: powershell
+        run: ./test.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: 'chat-skin/out' }
