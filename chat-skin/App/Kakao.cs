@@ -75,7 +75,8 @@ namespace ChatSkin
                 if (Win32.TitleOf(c).StartsWith("LockModeView")) return null;
                 if (!cls.StartsWith("EVA_VH_ListControl") || !Win32.GetWindowRect(c, out var r)) continue;
                 long a = (long)(r.R - r.L) * (r.B - r.T);
-                if (r.R - r.L > 150 && a > area) { area = a; best = c; }
+                bool results = Win32.TitleOf(c).StartsWith("Search"); // search results lie on top of the normal list
+                if (r.R - r.L > 150 && (a > area || (results && a > area / 2))) { area = results ? long.MaxValue : a; best = c; }
             }
             return best == IntPtr.Zero ? null : new Room { Top = h, List = best, Title = t };
         }
@@ -145,7 +146,7 @@ namespace ChatSkin
             if ((DateTime.UtcNow - clickAt).TotalSeconds < 1.6) return;
             if (clickTry < 2) { Click(); return; }
             clicking = false; LastError = "row click opened nothing";
-            Trouble?.Invoke("방이 열리지 않았어요. '채팅 검색'을 눌러 원래 목록에서 열어 주세요.");
+            Trouble?.Invoke("방이 열리지 않았어요. 설정에서 '원래 목록 창 보기'를 눌러 열어 주세요.");
         }
 
         public void ScrollList(int delta)
@@ -159,6 +160,80 @@ namespace ChatSkin
             });
             wake.Set();
         }
+
+        [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+
+        /// KakaoTalk's search box for the list that is showing. It exists even while the box is folded away.
+        IntPtr SearchBox()
+        {
+            if (main == null) return IntPtr.Zero;
+            IntPtr best = IntPtr.Zero; int score = -1;
+            foreach (var c in Children(main.Top))
+            {
+                if (!Win32.ClassOf(c).Equals("Edit", StringComparison.OrdinalIgnoreCase)) continue;
+                int n = (Win32.IsWindowVisible(c) ? 4 : 0) + (GetParent(c) == GetParent(main.List) ? 2 : 0) + (Win32.IsWindowVisible(GetParent(c)) ? 1 : 0);
+                if (n > score) { score = n; best = c; }
+            }
+            return best;
+        }
+
+        public void Search(string text)
+        {
+            jobs.Enqueue(() =>
+            {
+                var box = SearchBox();
+                if (box == IntPtr.Zero) { if (text.Length > 0) { LastError = "no search box"; Trouble?.Invoke("검색 칸을 찾지 못했어요. 설정에서 '원래 목록 창 보기'를 눌러 찾아 주세요."); } return; }
+                Win32.SendText(box, 0x0C, IntPtr.Zero, text, 2, 1000, out _);
+                Thread.Sleep(120);
+            });
+            wake.Set();
+        }
+
+        /// Enter in the search box: KakaoTalk opens the first match.
+        public void OpenFirst()
+        {
+            jobs.Enqueue(() =>
+            {
+                var box = SearchBox(); if (box == IntPtr.Zero) return;
+                Thread.Sleep(350); // let the results arrive
+                Win32.GetWindowThreadProcessId(main.Top, out var pid); AllowSetForegroundWindow(pid);
+                clicking = true; clickTry = 2; clickAt = DateTime.UtcNow;
+                Win32.PostMessage(box, 0x100, (IntPtr)13, (IntPtr)0x001C0001); Win32.PostMessage(box, 0x101, (IntPtr)13, (IntPtr)unchecked((int)0xC01C0001));
+            });
+            wake.Set();
+        }
+
+        /// Presses the friends (0) or chats (1) button on the left edge of KakaoTalk's main window.
+        public void Tab(int n)
+        {
+            jobs.Enqueue(() =>
+            {
+                if (main == null || !Win32.GetWindowRect(main.Top, out var t)) return;
+                double k = 1; try { k = GetDpiForWindow(main.Top) / 96.0; } catch (EntryPointNotFoundException) { }
+                int x = t.L + (int)(31 * k), y = t.T + (int)((n == 0 ? 56 : 117) * k);
+                IntPtr to = main.Top; Win32.RECT at = t; long area = long.MaxValue;
+                foreach (var c in Children(main.Top))
+                {
+                    if (!Win32.IsWindowVisible(c) || !Win32.GetWindowRect(c, out var r) || x < r.L || x >= r.R || y < r.T || y >= r.B) continue;
+                    long a = (long)(r.R - r.L) * (r.B - r.T);
+                    if (a <= area) { area = a; to = c; at = r; }
+                }
+                var p = (IntPtr)(((y - at.T) << 16) | ((x - at.L) & 0xFFFF));
+                Win32.PostMessage(to, 0x200, IntPtr.Zero, p); Win32.PostMessage(to, 0x201, (IntPtr)1, p); Win32.PostMessage(to, 0x202, IntPtr.Zero, p);
+                Thread.Sleep(150);
+            });
+            wake.Set();
+        }
+
+        /// Fetches the list when KakaoTalk is closed to the tray. false = KakaoTalk is not running.
+        public bool LoadList()
+        {
+            if (main != null && main.Hidden) return true;
+            peek = false; listBroken = false; blank = 0;
+            return main != null || ShowList();
+        }
+        public bool Peeking => peek;
 
         /// Shows the real main window, or tucks it away again.
         public bool TogglePeek()
@@ -470,7 +545,7 @@ namespace ChatSkin
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.3.0 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.4.0 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
             sb.AppendLine("kakao processes: " + pids.Count + ", rooms: " + Rooms.Length + ", main: " + (main == null ? "no" : main.Hidden ? "hidden" : "shown") + ", list: " + (listBroken ? "blank" : listShown ? "ok" : "none") + ", hide: " + HideWindows + ", last error: " + LastError);
             sb.AppendLine("screen " + Win32.GetSystemMetrics(78) + "x" + Win32.GetSystemMetrics(79));

@@ -15,6 +15,28 @@ namespace ChatSkin
         public ulong Hash;
         public bool Blank;
 
+        static readonly System.Collections.Generic.Dictionary<IntPtr, int> cuts = new System.Collections.Generic.Dictionary<IntPtr, int>();
+
+        /// Finds the empty strip between the profile photos and the names. 0 = not found.
+        static int FindText(Bitmap bmp, Rectangle a, double scale)
+        {
+            int from = (int)(35 * scale), to = Math.Min((int)(105 * scale), a.Width), run = 0;
+            var bg = bmp.GetPixel(a.X + 1, a.Y + a.Height / 2);
+            for (int x = from; x < to; x++)
+            {
+                int ink = 0;
+                for (int y = 0; y < a.Height; y++)
+                {
+                    var c = bmp.GetPixel(a.X + x, a.Y + y);
+                    if (Math.Abs(c.R - bg.R) + Math.Abs(c.G - bg.G) + Math.Abs(c.B - bg.B) > 90) ink++;
+                }
+                if (ink * 50 <= a.Height) { run++; continue; } // section headings may cross the strip
+                if (run >= 5 * scale) return Math.Max(1, x - (int)(3 * scale));
+                run = 0;
+            }
+            return 0;
+        }
+
         static bool Red(int c) => ((c >> 16) & 255) > 190 && ((c >> 8) & 255) < 110 && (c & 255) < 110;
 
         public static ListPicture Take(IntPtr top, IntPtr list)
@@ -23,9 +45,8 @@ namespace ChatSkin
             int tw = t.R - t.L, th = t.B - t.T, w = l.R - l.L, h = l.B - l.T;
             if (tw < 100 || th < 100 || tw > 6000 || th > 6000) return null;
             double scale = 1; try { scale = GetDpiForWindow(top) / 96.0; } catch (EntryPointNotFoundException) { }
-            int left = Math.Min((int)(78 * scale), w / 2);
-            var from = Rectangle.Intersect(new Rectangle(l.L - t.L + left, l.T - t.T, w - left, h), new Rectangle(0, 0, tw, th));
-            if (from.Width < 20 || from.Height < 20) return null;
+            var area = Rectangle.Intersect(new Rectangle(l.L - t.L, l.T - t.T, w, h), new Rectangle(0, 0, tw, th));
+            if (area.Width < 60 || area.Height < 20) return null;
             using (var bmp = new Bitmap(tw, th, PixelFormat.Format32bppRgb))
             {
                 using (var g = Graphics.FromImage(bmp))
@@ -33,6 +54,13 @@ namespace ChatSkin
                     var dc = g.GetHdc(); bool ok = Win32.PrintWindow(top, dc, 2); g.ReleaseHdc(dc);
                     if (!ok) return null;
                 }
+                if (!cuts.TryGetValue(list, out var left))
+                {
+                    left = FindText(bmp, area, scale);
+                    if (left > 0) { if (cuts.Count > 50) cuts.Clear(); cuts[list] = left; } else left = Math.Min((int)(78 * scale), area.Width / 2);
+                }
+                left = Math.Min(left, area.Width - 20);
+                var from = new Rectangle(area.X + left, area.Y, area.Width - left, area.Height);
                 var d = bmp.LockBits(from, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
                 var px = new int[from.Width * from.Height];
                 for (int y = 0; y < from.Height; y++) Marshal.Copy(d.Scan0 + y * d.Stride, px, y * from.Width, from.Width);

@@ -39,7 +39,7 @@ namespace ChatSkin
         static readonly Brush Bg = B("#FAF9F5"), Side = B("#F5F4ED"), Line = B("#E3E1D7"), Ink = B("#1F1E1D"), Soft = B("#73726C"),
             Bubble = B("#F0EEE6"), Hover = B("#EAE8DF"), Accent = B("#D97757"), White = B("#FFFFFF");
         static readonly FontFamily Sans = new FontFamily("Segoe UI, Malgun Gothic"), Serif = new FontFamily("Georgia, Malgun Gothic");
-        static readonly string[] FakeTitles = { "주간 보고서 문장 다듬기", "엑셀 함수 오류 해결", "회의록 요약 정리", "영문 이메일 교정", "발표 자료 목차 구성", "설문 결과 분석", "일정표 자동화 방법", "안내문 초안 작성" };
+        static readonly string[] FakeTitles = { "복습테스트 초안 검토", "선지 길이 순 정렬", "리딩 6~10번 유형 분석", "어휘 예문 힌트 추가", "지문 출처 표기 정리", "발문 대문자 강조 확인", "오답 선지 다시 쓰기", "지문 박스 서식 맞추기" };
 
         public readonly Kakao Kakao = new Kakao();
         readonly StackPanel recents = new StackPanel(), feed = new StackPanel { MaxWidth = 720, Margin = new Thickness(28, 20, 28, 24) };
@@ -54,6 +54,15 @@ namespace ChatSkin
         Border listBox; TextBlock listCap; ListPicture picture; double listTop;
         LoginCover login;
         Room current;
+        readonly List<Cover> covers = Cover.Load();
+        readonly Random dice = new Random();
+        readonly TextBox search = new TextBox();
+        readonly StackPanel tabs = new StackPanel { Orientation = Orientation.Horizontal };
+        readonly System.Windows.Threading.DispatcherTimer searchWait = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        ScrollViewer openBox;
+        TextBlock searchHint;
+        double zoom = 1;
+        int coverNow = -1;
         bool cover;
         string me = "", lastSent;
 
@@ -67,7 +76,9 @@ namespace ChatSkin
             try { me = File.ReadAllText(settings).Trim(); } catch { }
             Kakao.NeedName = me.Length == 0;
             Width = Math.Min(Width, SystemParameters.WorkArea.Width); Height = Math.Min(Height, SystemParameters.WorkArea.Height);
-            Content = Layout();
+            try { zoom = Math.Max(0.7, Math.Min(2, double.Parse(File.ReadAllText(ZoomFile), System.Globalization.CultureInfo.InvariantCulture))); } catch { }
+            Content = Layout(); ApplyZoom();
+            PreviewMouseWheel += (s, e) => { if (Keyboard.Modifiers == ModifierKeys.Control) { SetZoom(zoom + (e.Delta > 0 ? 0.1 : -0.1)); e.Handled = true; } };
             Kakao.RoomsChanged += () => Dispatcher.BeginInvoke(new Action(OnRooms));
             Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { bool learned = LearnName(r); if ((learned || r == current) && !cover) Render(); }));
             Kakao.ListChanged += p => Dispatcher.BeginInvoke(new Action(() => { picture = p; DrawList(); }));
@@ -80,6 +91,17 @@ namespace ChatSkin
             Activated += (s, e) => Kakao.Active = true; Deactivated += (s, e) => Kakao.Active = false;
             OnRooms();
         }
+
+        // ---------- text size ----------
+        string ZoomFile => Path.Combine(Path.GetDirectoryName(settings), "zoom.txt");
+        void SetZoom(double z)
+        {
+            z = Math.Round(Math.Max(0.7, Math.Min(2, z)), 1);
+            if (z == zoom) return;
+            zoom = z; ApplyZoom(); DrawRooms(Kakao.Rooms); Render();
+            try { Directory.CreateDirectory(Path.GetDirectoryName(ZoomFile)); File.WriteAllText(ZoomFile, z.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch { }
+        }
+        void ApplyZoom() { input.FontSize = hint.FontSize = 15 * zoom; search.FontSize = searchHint.FontSize = 14 * zoom; }
 
         // ---------- layout ----------
         UIElement Layout()
@@ -95,16 +117,24 @@ namespace ChatSkin
             ((TextBlock)fresh.Child).Foreground = Accent;
             DockPanel.SetDock(fresh, Dock.Top); side.Children.Add(fresh);
             fresh.Margin = new Thickness(8, 0, 8, 0);
-            var find = Row("⌕   채팅 검색", () => { if (!Kakao.TogglePeek()) Notice("카톡이 꺼져 있어요. 먼저 켜 주세요."); }); find.Margin = new Thickness(8, 0, 8, 14);
-            DockPanel.SetDock(find, Dock.Top); side.Children.Add(find);
+            var find = SearchRow(); DockPanel.SetDock(find, Dock.Top); side.Children.Add(find);
             var cap = new TextBlock { Text = "최근 항목", FontSize = 12, Foreground = Soft, Margin = new Thickness(18, 0, 0, 6) };
             DockPanel.SetDock(cap, Dock.Top); side.Children.Add(cap);
             Border menuRow = null;
             menuRow = Row("설정", () => OpenMenu(menuRow)); menuRow.Margin = new Thickness(8);
             DockPanel.SetDock(menuRow, Dock.Bottom); side.Children.Add(menuRow);
-            var open = new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false, MaxHeight = 170 };
+            var open = openBox = new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false, MaxHeight = 170 };
             DockPanel.SetDock(open, Dock.Top); side.Children.Add(open);
-            listCap = new TextBlock { Text = "모든 채팅", FontSize = 12, Foreground = Soft, Margin = new Thickness(18, 14, 0, 6), Visibility = Visibility.Collapsed };
+            foreach (var t in new[] { "채팅", "친구" })
+            {
+                int n = t == "친구" ? 0 : 1;
+                var b = new TextBlock { Text = t, FontSize = 12, Foreground = Soft, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 14, 0), ToolTip = t + " 목록 보기" };
+                b.MouseLeftButtonUp += (s, e) => { search.Text = ""; Kakao.Tab(n); };
+                tabs.Children.Add(b);
+            }
+            tabs.Margin = new Thickness(18, 14, 0, 6); DockPanel.SetDock(tabs, Dock.Top); side.Children.Add(tabs);
+            listCap = new TextBlock { Text = "목록 불러오기", FontSize = 12, Foreground = Soft, Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(18, 14, 0, 6) };
+            listCap.MouseLeftButtonUp += (s, e) => LoadList();
             DockPanel.SetDock(listCap, Dock.Top); side.Children.Add(listCap);
             listBox = new Border { ClipToBounds = true, Background = Brushes.Transparent, Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand, Child = listImage };
             listImage.Stretch = Stretch.Fill; listImage.HorizontalAlignment = HorizontalAlignment.Left; listImage.VerticalAlignment = VerticalAlignment.Top;
@@ -112,7 +142,7 @@ namespace ChatSkin
             listBox.MouseLeftButtonUp += (s, e) =>
             {
                 if (picture == null || cover) return;
-                var at = e.GetPosition(listImage); double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                var at = e.GetPosition(listImage); double k = VisualTreeHelper.GetDpi(this).DpiScaleX / zoom;
                 int x = (int)(at.X * k), y = (int)(at.Y * k);
                 if (x >= 0 && y >= 0 && x < picture.Width && y < picture.Height) { Notice(null); Kakao.PickRow(x + picture.Left, y); }
             };
@@ -133,6 +163,45 @@ namespace ChatSkin
             var foot = Composer(); DockPanel.SetDock(foot, Dock.Bottom); main.Children.Add(foot);
             scroll.Content = feed; main.Children.Add(scroll);
             return root;
+        }
+
+        bool LoadList()
+        {
+            if (Kakao.LoadList()) return true;
+            Notice("카톡이 꺼져 있어요. 먼저 켜 주세요."); return false;
+        }
+
+        UIElement SearchRow()
+        {
+            var g = new Grid();
+            searchHint = new TextBlock { Text = "채팅 검색", Foreground = Ink, IsHitTestVisible = false, Margin = new Thickness(2, 0, 0, 0) };
+            search.BorderThickness = new Thickness(0); search.Background = Brushes.Transparent; search.Foreground = Ink; search.Padding = new Thickness(0);
+            System.Windows.Automation.AutomationProperties.SetName(search, "채팅 검색");
+            g.Children.Add(search); g.Children.Add(searchHint);
+            var d = new DockPanel();
+            d.Children.Add(new TextBlock { Text = "⌕", FontSize = 14, Width = 23, VerticalAlignment = VerticalAlignment.Center });
+            d.Children.Add(g);
+            var b = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(8, 0, 8, 14), Background = Brushes.Transparent, Cursor = Cursors.IBeam, Child = d };
+            b.MouseLeftButtonDown += (s, e) => { search.Focus(); e.Handled = true; };
+            search.GotKeyboardFocus += (s, e) => { b.Background = Hover; if (!cover && picture == null) LoadList(); };
+            search.LostKeyboardFocus += (s, e) => b.Background = Brushes.Transparent;
+            search.TextChanged += (s, e) => { searchHint.Visibility = search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; if (!cover) { searchWait.Stop(); searchWait.Start(); } };
+            searchWait.Tick += (s, e) => { searchWait.Stop(); listTop = 0; listImage.Margin = new Thickness(0); Kakao.Search(search.Text.Trim()); };
+            search.PreviewKeyDown += (s, e) =>
+            {
+                bool composing = e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Enter;
+                if (e.Key != Key.Enter && !composing) return;
+                if (!composing) e.Handled = true;
+                var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) }; // lets the last Korean syllable finish
+                t.Tick += (a, c) =>
+                {
+                    t.Stop();
+                    if (cover || search.Text.Trim().Length == 0 || Kakao.Expecting) return;
+                    searchWait.Stop(); Notice(null); Kakao.Search(search.Text.Trim()); Kakao.OpenFirst();
+                };
+                t.Start();
+            };
+            return b;
         }
 
         FrameworkElement Composer()
@@ -183,7 +252,7 @@ namespace ChatSkin
         Border Row(string text, Action click)
         {
             var b = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 7, 10, 7), Background = Brushes.Transparent, Cursor = Cursors.Hand,
-                Child = new TextBlock { Text = text, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis } };
+                Child = new TextBlock { Text = text, FontSize = 14 * zoom, TextTrimming = TextTrimming.CharacterEllipsis } };
             b.MouseEnter += (s, e) => { if (b.Tag == null) b.Background = Hover; };
             b.MouseLeave += (s, e) => { if (b.Tag == null) b.Background = Brushes.Transparent; };
             b.MouseLeftButtonUp += (s, e) => click();
@@ -196,6 +265,7 @@ namespace ChatSkin
         {
             var m = new ContextMenu { PlacementTarget = at, Placement = PlacementMode.Top };
             m.Items.Add(Item(Kakao.HideWindows ? "원래 창 다시 보이기" : "원래 창 숨기기", () => { Kakao.HideWindows = !Kakao.HideWindows; }));
+            m.Items.Add(Item(Kakao.Peeking ? "원래 목록 창 숨기기" : "원래 목록 창 보기", () => { if (!Kakao.TogglePeek()) Notice("카톡이 꺼져 있어요. 먼저 켜 주세요."); }));
             m.Items.Add(Item("문제 정보 복사", () => { try { Clipboard.SetText(Kakao.Diagnose()); Notice("문제 정보를 복사했어요. 대화 내용과 이름은 들어 있지 않아요."); } catch { Notice("복사하지 못했어요. 다시 눌러 주세요."); } }));
             m.Items.Add(new Separator());
             m.Items.Add(Item("끝내기", Close));
@@ -240,18 +310,21 @@ namespace ChatSkin
         void DrawList()
         {
             bool on = picture != null && !cover;
-            listCap.Visibility = listImage.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            tabs.Visibility = listImage.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            listCap.Visibility = on || cover ? Visibility.Collapsed : Visibility.Visible;
+            openBox.MaxHeight = on ? 210 : double.PositiveInfinity;
             if (!on) return;
             double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
             var b = BitmapSource.Create(picture.Width, picture.Height, 96, 96, PixelFormats.Bgra32, null, picture.Pixels, picture.Width * 4); b.Freeze();
-            listImage.Source = b; listImage.Width = picture.Width / k; listImage.Height = picture.Height / k;
+            listImage.Source = b; listImage.Width = picture.Width / k * zoom; listImage.Height = picture.Height / k * zoom;
+            RenderOptions.SetBitmapScalingMode(listImage, zoom == 1 ? BitmapScalingMode.NearestNeighbor : BitmapScalingMode.HighQuality);
         }
 
         void DrawRooms(Room[] rooms)
         {
             DrawList();
             recents.Children.Clear();
-            foreach (var r in rooms)
+            if (!cover) foreach (var r in rooms)
             {
                 var room = r;
                 var row = Row(aliases[r.Top], () => Open(room));
@@ -268,13 +341,21 @@ namespace ChatSkin
                 row.ContextMenu.Items.Add(Item("대화방 닫기", () => Kakao.Close(room)));
                 recents.Children.Add(row);
             }
-            if (cover) { var fake = Row("엑셀 VLOOKUP 오류 해결", () => { }); fake.Tag = "on"; fake.Background = Hover; recents.Children.Insert(0, fake); }
+            // Made-up conversations, always there. While covered they are the only thing in the list.
+            for (int i = 0; i < (picture != null && !cover ? Math.Min(4, covers.Count) : covers.Count); i++)
+            {
+                int n = i;
+                var row = Row(covers[n].Title, () => ShowCover(n));
+                if (cover && n == coverNow) { row.Tag = "on"; row.Background = Hover; }
+                recents.Children.Add(row);
+            }
         }
 
         void Open(Room r)
         {
             if (current != null && !cover) drafts[current.Top] = input.Text;
             current = r; cover = false;
+            if (search.Text.Length > 0) search.Text = "";
             input.Text = drafts.TryGetValue(r.Top, out var d) ? d : ""; input.CaretIndex = input.Text.Length;
             Notice(null);
             Kakao.Select(r);
@@ -282,13 +363,25 @@ namespace ChatSkin
             DrawRooms(Kakao.Rooms); Render(true); input.Focus();
         }
 
-        void SetCover(bool on)
+        void ShowCover(int n)
         {
+            coverNow = n;
+            if (!cover) SetCover(true, false); else { DrawRooms(Kakao.Rooms); Render(true); }
+        }
+
+        void SetCover(bool on, bool random = true)
+        {
+            if (on && random)
+            {
+                int n; do n = dice.Next(covers.Count); while (n == coverNow && covers.Count > 1);
+                coverNow = n;
+                if (cover) { DrawRooms(Kakao.Rooms); Render(true); return; }
+            }
             if (on == cover) return;
             if (on)
             {
                 if (current != null) drafts[current.Top] = input.Text;
-                cover = true; input.Text = ""; Notice(null); Kakao.Select(null);
+                cover = true; input.Text = ""; searchWait.Stop(); if (search.Text.Length > 0) { search.Text = ""; Kakao.Search(""); } Notice(null); Kakao.Select(null);
                 DrawRooms(Kakao.Rooms); Render(true);
             }
             else if (current != null) Open(current);
@@ -335,7 +428,7 @@ namespace ChatSkin
         {
             bool atEnd = toEnd || scroll.VerticalOffset >= scroll.ScrollableHeight - 40;
             feed.Children.Clear();
-            if (cover) { title.Text = "엑셀 VLOOKUP 오류 해결"; DrawCover(); }
+            if (cover) { title.Text = covers[coverNow].Title; DrawCover(); }
             else if (current == null) { title.Text = "새 대화"; Empty("무엇을 도와드릴까요?"); }
             else
             {
@@ -366,14 +459,14 @@ namespace ChatSkin
 
         void Mine(string text, Msg m)
         {
-            var t = Body(text, Sans, 15);
+            var t = Body(text, Sans, 15 * zoom);
             feed.Children.Add(new Border { Background = Bubble, CornerRadius = new CornerRadius(14), Padding = new Thickness(15, 9, 15, 10), Margin = new Thickness(90, 14, 0, 0), HorizontalAlignment = HorizontalAlignment.Right, Child = t, ToolTip = m?.Time });
         }
 
         void Reply(string text, Msg m, string label, bool follows)
         {
             if (label != null) feed.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Soft, Margin = new Thickness(0, 20, 0, 0) });
-            var t = Body(text, Serif, 16);
+            var t = Body(text, Serif, 16 * zoom);
             t.Margin = new Thickness(0, label != null ? 4 : follows ? 9 : 20, 60, 0);
             if (m != null)
             {
@@ -405,15 +498,12 @@ namespace ChatSkin
 
         void DrawCover()
         {
-            Mine("VLOOKUP 함수에서 자꾸 #N/A 오류가 나와. 값은 분명히 있는데 왜 그럴까?", null);
-            Reply("값이 있는데도 #N/A가 나온다면 대부분 아래 세 가지 중 하나입니다.", null, null, false);
-            Reply("1. 데이터 형식이 다른 경우\n찾는 값은 숫자인데 표에는 텍스트로 저장되어 있으면 서로 다른 값으로 인식합니다. 셀 왼쪽 위에 초록색 삼각형이 있는지 확인해 보세요.", null, null, true);
-            Reply("2. 앞뒤에 공백이 있는 경우\n=VLOOKUP(TRIM(A2), D:F, 3, FALSE) 처럼 TRIM으로 공백을 지우면 해결됩니다.", null, null, true);
-            Reply("3. 찾는 열이 범위의 첫 번째 열이 아닌 경우\nVLOOKUP은 항상 범위의 첫 열에서만 값을 찾습니다. 이때는 XLOOKUP을 쓰는 편이 간단합니다.", null, null, true);
-            Mine("공백 문제였어! 그럼 오류일 때 빈칸으로 보이게 하려면?", null);
-            Reply("IFERROR로 감싸면 됩니다.", null, null, false);
-            Reply("=IFERROR(VLOOKUP(TRIM(A2), D:F, 3, FALSE), \"\")", null, null, true);
-            Reply("값을 찾지 못하면 오류 대신 빈칸이 표시됩니다. 다만 다른 종류의 오류도 함께 숨겨지므로, 먼저 결과가 맞는지 확인한 뒤에 적용하는 것을 권합니다.", null, null, true);
+            bool mine = true;
+            foreach (var l in covers[coverNow].Lines)
+            {
+                if (l.Key) Mine(l.Value, null); else Reply(l.Value, null, null, !mine);
+                mine = l.Key;
+            }
             Star();
         }
 

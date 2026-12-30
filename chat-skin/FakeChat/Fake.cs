@@ -38,7 +38,7 @@ static class Fake
     static readonly List<Win> wins = new List<Win>();
     static readonly Proc proc = Handle;
     static string log;
-    static IntPtr login, pass, list, rows, bubble;
+    static IntPtr login, pass, list, rows, bubble, find;
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("gdi32")] static extern IntPtr CreateSolidBrush(uint c);
     [DllImport("user32")] static extern bool DestroyWindow(IntPtr h);
@@ -61,6 +61,7 @@ static class Fake
         Make("동기 모임 (4)", 480, new List<string> { "[수아] [오후 1:02] 주말에 모이는 거 맞지?", "[도윤] [오후 1:03] 응 토요일" });
         list = CreateWindowEx(8, "EVA_Window_Dblclk", "카카오톡", 0x90000000, 660, 200, 340, 500, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         rows = CreateWindowEx(0, "EVA_VH_ListControl_Dblclk", "", 0x50000000, 60, 80, 280, 340, list, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        find = CreateWindowEx(0, "Edit", "", 0x40000080, 60, 40, 200, 24, list, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); // folded away, like the real one
         bubble = CreateWindowEx(8, "EVA_Window_Dblclk", "", 0x90000000, 900, 60, 57, 47, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         CreateWindowEx(0, "EVA_VH_ListControl_Dblclk", "", 0x50000000, 0, 0, 55, 37, bubble, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         }
@@ -70,6 +71,12 @@ static class Fake
             {
                 var s = new StringBuilder(100); GetWindowText(pass, s, 100);
                 File.AppendAllText(log, "LOGIN " + s + "\n"); DestroyWindow(login); continue;
+            }
+            if (find != IntPtr.Zero && m.h == find && m.m == 0x100 && (int)m.w == 13)
+            {
+                var s = new StringBuilder(100); GetWindowText(find, s, 100);
+                var hit = wins.Find(x => s.Length > 0 && x.Title.Contains(s.ToString())); if (hit != null) SetForegroundWindow(hit.Top);
+                continue;
             }
             var w = wins.Find(x => x.Edit == m.h);
             if (w != null && m.m == 0x100 && (int)m.w == 13)
@@ -129,6 +136,7 @@ static class Fake
                 return IntPtr.Zero;
             }
         }
+        if (h == list && h != IntPtr.Zero && m == 0x202) File.AppendAllText(log, "TAB " + ((long)l & 0xFFFF) + "," + ((long)l >> 16) + "\n");
         if (win != null && h == win.Top)
         {
             if (m == 0x113) { KillTimer(h, w); win.Lines.Add("[지민] [오후 1:07] 좋아 그럼 이따 봐 https://example.com/map"); InvalidateRect(win.List, IntPtr.Zero, true); return IntPtr.Zero; }
