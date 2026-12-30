@@ -275,7 +275,7 @@ namespace ChatSkin
             bool atEnd = toEnd || scroll.VerticalOffset >= scroll.ScrollableHeight - 40;
             feed.Children.Clear();
             if (cover) { title.Text = "엑셀 VLOOKUP 오류 해결"; DrawCover(); }
-            else if (current == null) { title.Text = "새 대화"; Empty("카톡에서 대화방을 열어 두면\n왼쪽 목록에 나타나요."); }
+            else if (current == null) { title.Text = "새 대화"; Empty("무엇을 도와드릴까요?"); }
             else
             {
                 title.Text = aliases[current.Top];
