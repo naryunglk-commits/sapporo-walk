@@ -47,6 +47,128 @@ namespace ChatSkin
         bool scanned;
         ITaskbarList taskbar;
 
+        // ---------- KakaoTalk's own chat list, shown inside our side bar ----------
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
+        public event Action<ListPicture> ListChanged; // null = no list to show
+        public event Action<string> Trouble;
+        Room main;                 // the main KakaoTalk window (Edit is unused)
+        readonly List<Room> minis = new List<Room>(); // small floating chat bubbles
+        readonly Dictionary<IntPtr, int> miniSeen = new Dictionary<IntPtr, int>();
+        volatile bool peek;        // the user asked to see the real main window
+        ulong listHash; bool listShown; int blank; bool listBroken;
+        int clickX, clickY, clickTry; DateTime clickAt;
+        volatile bool clicking;
+
+        public bool Expecting => clicking;
+        public void Arrived() => clicking = false;
+
+        static Room ProbeMain(IntPtr h)
+        {
+            var t = Win32.TitleOf(h);
+            if ((t != "카카오톡" && t != "KakaoTalk") || !Win32.GetWindowRect(h, out var top) || top.R - top.L < 200) return null;
+            IntPtr best = IntPtr.Zero; long area = 0;
+            foreach (var c in Children(h))
+            {
+                var cls = Win32.ClassOf(c);
+                if (cls.StartsWith("RICHEDIT", StringComparison.OrdinalIgnoreCase)) return null;
+                if (!Win32.IsWindowVisible(c)) continue;
+                if (Win32.TitleOf(c).StartsWith("LockModeView")) return null;
+                if (!cls.StartsWith("EVA_VH_ListControl") || !Win32.GetWindowRect(c, out var r)) continue;
+                long a = (long)(r.R - r.L) * (r.B - r.T);
+                if (r.R - r.L > 150 && a > area) { area = a; best = c; }
+            }
+            return best == IntPtr.Zero ? null : new Room { Top = h, List = best, Title = t };
+        }
+
+        static bool IsMini(IntPtr h)
+        {
+            if (Win32.ClassOf(h) != "EVA_Window_Dblclk" || !Win32.GetWindowRect(h, out var r) || r.R - r.L > 130 || r.B - r.T > 130) return false;
+            return Children(h).Any(c => Win32.ClassOf(c).StartsWith("EVA_VH_ListControl"));
+        }
+
+        void ScanMain(List<IntPtr> tops)
+        {
+            Room found = null;
+            foreach (var h in tops) { if (Rooms.Any(r => r.Top == h)) continue; found = ProbeMain(h); if (found != null) break; }
+            if (main != null && (found == null || found.Top != main.Top)) { if (tops.Contains(main.Top)) Unhide(main); main = null; }
+            if (found != null) { if (main == null) main = found; else main.List = found.List; }
+            if (main != null) { if (HideWindows && !peek && !listBroken) Hide(main); else Unhide(main); }
+
+            minis.RemoveAll(m => !tops.Contains(m.Top));
+            foreach (var h in miniSeen.Keys.Where(k => !tops.Contains(k)).ToList()) miniSeen.Remove(h);
+            foreach (var h in tops)
+            {
+                if (minis.Any(m => m.Top == h) || !IsMini(h)) continue;
+                miniSeen.TryGetValue(h, out var n); miniSeen[h] = n + 1;
+                if (n >= 2) minis.Add(new Room { Top = h }); // it stayed, so it is not a menu
+            }
+            foreach (var m in minis) if (HideWindows) Hide(m); else Unhide(m);
+        }
+
+        void PollList()
+        {
+            if (main == null || !main.Hidden) { if (listShown) { listShown = false; listHash = 0; ListChanged?.Invoke(null); } return; }
+            var p = ListPicture.Take(main.Top, main.List);
+            if (p == null || p.Blank)
+            {
+                if (++blank < 6) return;
+                // Never leave the user without any list: give the real window back.
+                listBroken = true; LastError = "list picture is blank"; Unhide(main); Trouble?.Invoke("채팅 목록을 가져오지 못해서 원래 창을 다시 띄웠어요."); return;
+            }
+            blank = 0;
+            if (listShown && p.Hash == listHash) return;
+            listHash = p.Hash; listShown = true; ListChanged?.Invoke(p);
+        }
+
+        /// Double-clicks a row of KakaoTalk's list. x, y are pixels inside the list.
+        public void PickRow(int x, int y)
+        {
+            jobs.Enqueue(() => { if (main == null) return; clickX = x; clickY = y; clickTry = 0; clicking = true; Click(); });
+            wake.Set();
+        }
+
+        void Click()
+        {
+            clickAt = DateTime.UtcNow; clickTry++;
+            Win32.GetWindowThreadProcessId(main.Top, out var pid); AllowSetForegroundWindow(pid);
+            var at = (IntPtr)((clickY << 16) | (clickX & 0xFFFF));
+            Win32.PostMessage(main.List, 0x200, IntPtr.Zero, at);
+            Win32.PostMessage(main.List, 0x201, (IntPtr)1, at); Win32.PostMessage(main.List, 0x202, IntPtr.Zero, at);
+            if (clickTry == 1) { Win32.PostMessage(main.List, 0x203, (IntPtr)1, at); Win32.PostMessage(main.List, 0x202, IntPtr.Zero, at); }
+            else { Win32.PostMessage(main.List, 0x100, (IntPtr)13, (IntPtr)0x001C0001); Win32.PostMessage(main.List, 0x101, (IntPtr)13, (IntPtr)unchecked((int)0xC01C0001)); }
+        }
+
+        void CheckClick()
+        {
+            if (!clicking) return;
+            if (main == null) { clicking = false; return; }
+            if ((DateTime.UtcNow - clickAt).TotalSeconds < 1.6) return;
+            if (clickTry < 2) { Click(); return; }
+            clicking = false; LastError = "row click opened nothing";
+            Trouble?.Invoke("방이 열리지 않았어요. '채팅 검색'을 눌러 원래 목록에서 열어 주세요.");
+        }
+
+        public void ScrollList(int delta)
+        {
+            jobs.Enqueue(() =>
+            {
+                if (main == null || !Win32.GetWindowRect(main.List, out var r)) return;
+                int x = (r.L + r.R) / 2, y = (r.T + r.B) / 2;
+                Win32.PostMessage(main.List, 0x20A, (IntPtr)(delta << 16), (IntPtr)((y << 16) | (x & 0xFFFF)));
+                Thread.Sleep(60);
+            });
+            wake.Set();
+        }
+
+        /// Shows the real main window, or tucks it away again.
+        public bool TogglePeek()
+        {
+            if (main != null && main.Hidden) { peek = true; jobs.Enqueue(() => { if (main != null) { Unhide(main); LoginCover.SetForegroundWindow(main.Top); } }); wake.Set(); return true; }
+            if (main != null && !listBroken && HideWindows) { peek = false; wake.Set(); return true; }
+            peek = false; listBroken = false; blank = 0;
+            return ShowList();
+        }
+
         public void Wake() => wake.Set();
         public void DropTab(Room r) { jobs.Enqueue(() => { if (r.Hidden) try { taskbar?.DeleteTab(r.Top); } catch { } }); wake.Set(); }
 
@@ -102,12 +224,14 @@ namespace ChatSkin
                 {
                     while (jobs.TryDequeue(out var j)) j();
                     Scan();
+                    CheckClick();
+                    PollList();
                     foreach (var r in Rooms) Poll(r);
                 }
                 catch (Exception e) { LastError = e.GetType().Name + ": " + e.Message; }
                 wake.WaitOne(700);
             }
-            foreach (var r in Rooms) try { Unhide(r); } catch { }
+            foreach (var r in Rooms.Concat(minis).Concat(main == null ? new Room[0] : new[] { main })) try { Unhide(r); } catch { }
             done.Set();
         }
 
@@ -154,6 +278,7 @@ namespace ChatSkin
             bool changed = false;
             Room opened = null;
             lock (rooms) changed = rooms.RemoveAll(r => !tops.Contains(r.Top) || !Win32.IsWindow(r.Edit) || !Win32.IsWindow(r.List)) > 0;
+            ScanMain(tops);
             foreach (var h in tops)
             {
                 var known = Rooms.FirstOrDefault(r => r.Top == h);
@@ -175,6 +300,7 @@ namespace ChatSkin
                 if (HideWindows) Hide(r); else Unhide(r);
             }
             if (changed) RoomsChanged?.Invoke();
+            if (opened != null) { clicking = false; peek = false; }
             if (opened != null) RoomOpened?.Invoke(opened);
         }
 
@@ -344,9 +470,9 @@ namespace ChatSkin
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.2.1 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.3.0 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
-            sb.AppendLine("kakao processes: " + pids.Count + ", rooms: " + Rooms.Length + ", hide: " + HideWindows + ", last error: " + LastError);
+            sb.AppendLine("kakao processes: " + pids.Count + ", rooms: " + Rooms.Length + ", main: " + (main == null ? "no" : main.Hidden ? "hidden" : "shown") + ", list: " + (listBroken ? "blank" : listShown ? "ok" : "none") + ", hide: " + HideWindows + ", last error: " + LastError);
             sb.AppendLine("screen " + Win32.GetSystemMetrics(78) + "x" + Win32.GetSystemMetrics(79));
             var names = new Dictionary<uint, string>();
             foreach (var p in Process.GetProcesses())

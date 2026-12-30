@@ -38,7 +38,7 @@ static class Fake
     static readonly List<Win> wins = new List<Win>();
     static readonly Proc proc = Handle;
     static string log;
-    static IntPtr login, pass, list;
+    static IntPtr login, pass, list, rows, bubble;
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("gdi32")] static extern IntPtr CreateSolidBrush(uint c);
     [DllImport("user32")] static extern bool DestroyWindow(IntPtr h);
@@ -59,7 +59,10 @@ static class Fake
         else {
         Make("지민", 60, new List<string> { "2026년 12월 30일 수요일", "[지민] [오후 12:58] 오늘 점심 뭐 먹었어?", "[나령] [오후 12:59] 김치찌개!", "[지민] [오후 1:00] 부럽다", "[지민] [오후 1:01] 저녁에 시간 돼?\n7시쯤 강남에서 볼까" });
         Make("동기 모임 (4)", 480, new List<string> { "[수아] [오후 1:02] 주말에 모이는 거 맞지?", "[도윤] [오후 1:03] 응 토요일" });
-        list = CreateWindowEx(8, "EVA_Window_Dblclk", "카카오톡", 0x90000000, 860, 300, 150, 200, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        list = CreateWindowEx(8, "EVA_Window_Dblclk", "카카오톡", 0x90000000, 660, 200, 340, 500, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        rows = CreateWindowEx(0, "EVA_VH_ListControl_Dblclk", "", 0x50000000, 60, 80, 280, 340, list, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        bubble = CreateWindowEx(8, "EVA_Window_Dblclk", "", 0x90000000, 900, 60, 57, 47, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        CreateWindowEx(0, "EVA_VH_ListControl_Dblclk", "", 0x50000000, 0, 0, 55, 37, bubble, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         }
         while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0)
         {
@@ -110,11 +113,21 @@ static class Fake
                 return IntPtr.Zero;
             }
         }
-        if (h == list && h != IntPtr.Zero && m == 0x202) // stands in for the chat list: top half = an open room, bottom half = a new one
+        if (h == rows && h != IntPtr.Zero)
         {
-            if (((long)l >> 16) < 100) SetForegroundWindow(wins[1].Top);
-            else { Make("민서", 200, new List<string> { "[민서] [오후 1:20] 새로 연 방이야" }); SetForegroundWindow(wins[2].Top); }
-            return IntPtr.Zero;
+            if (m == 0x0F)
+            {
+                var dc = BeginPaint(h, out var p);
+                var r = new RECT { L = 85, T = 15, R = 280, B = 70 }; DrawText(dc, "동기 모임 (4)\n응 토요일", -1, ref r, 0x10);
+                r = new RECT { L = 85, T = 85, R = 280, B = 140 }; DrawText(dc, "민서\n새로 연 방이야", -1, ref r, 0x10);
+                EndPaint(h, ref p); return IntPtr.Zero;
+            }
+            if (m == 0x203)
+            {
+                if (((long)l >> 16) < 70) SetForegroundWindow(wins[1].Top);
+                else { Make("민서", 200, new List<string> { "[민서] [오후 1:20] 새로 연 방이야" }); SetForegroundWindow(wins[2].Top); }
+                return IntPtr.Zero;
+            }
         }
         if (win != null && h == win.Top)
         {

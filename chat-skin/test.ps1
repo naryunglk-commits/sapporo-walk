@@ -76,16 +76,17 @@ Shot 2-sent
 [Windows.Forms.SendKeys]::SendWait('hello{ENTER}'); Start-Sleep 2
 Check 'nothing is sent while covered' (([regex]::Matches((Get-Content $log -Raw -Encoding UTF8), 'SENT ')).Count -eq 1)
 [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
-$l = [W]::FindWindow('EVA_Window_Dblclk', '카카오톡')
-[W]::Click($l, 70, 50); Start-Sleep 2; Say 'to-group'
-Check 'picking an open room in KakaoTalk switches to it' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 동기 모임 \(4\): to-group')
-[W]::Click($l, 70, 150); Start-Sleep 2; Say 'to-new'
-Check 'opening a new room in KakaoTalk switches to it' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 민서: to-new')
+Check 'main window is tucked away' ([W]::Left('카카오톡') -gt 1024)
+[W]::Click($app.MainWindowHandle, 110, 325); Start-Sleep 3; Say 'to-group'
+Check 'a row in the side bar switches to an open room' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 동기 모임 \(4\): to-group')
+[W]::Click($app.MainWindowHandle, 110, 390); Start-Sleep 3; Say 'to-new'
+Check 'a row in the side bar opens a new room' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 민서: to-new')
 Shot 7-newroom
 Start-Process $inst; Start-Sleep 2
 Check 'only one copy runs' (@(Get-Process ChatSkin).Count -eq 1)
 $app.CloseMainWindow() | Out-Null; Start-Sleep 3
 Check 'app closed' $app.HasExited
+Check 'main window is back' ([W]::Left('카카오톡') -eq 660)
 Check 'real window is back' ([W]::Left('지민') -eq 60)
 Shot 4-after
 Get-ChildItem out\*.jpg | ForEach-Object { "IMG $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))" }

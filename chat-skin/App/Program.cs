@@ -50,6 +50,8 @@ namespace ChatSkin
         readonly Dictionary<IntPtr, string> aliases = new Dictionary<IntPtr, string>();
         readonly Dictionary<IntPtr, string> drafts = new Dictionary<IntPtr, string>();
         readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatSkin", "me.txt");
+        readonly Image listImage = new Image();
+        Border listBox; TextBlock listCap; ListPicture picture; double listTop;
         LoginCover login;
         Room current;
         bool cover;
@@ -68,6 +70,8 @@ namespace ChatSkin
             Content = Layout();
             Kakao.RoomsChanged += () => Dispatcher.BeginInvoke(new Action(OnRooms));
             Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { bool learned = LearnName(r); if ((learned || r == current) && !cover) Render(); }));
+            Kakao.ListChanged += p => Dispatcher.BeginInvoke(new Action(() => { picture = p; DrawList(); }));
+            Kakao.Trouble += t => Dispatcher.BeginInvoke(new Action(() => { if (!cover) Notice(t); }));
             Kakao.RoomOpened += r => Dispatcher.BeginInvoke(new Action(() => { if (Kakao.HideWindows && Kakao.Rooms.Contains(r)) { OnRooms(); Open(r); ComeForward(); } }));
             Kakao.SendFinished += (r, ok, info) => Dispatcher.BeginInvoke(new Action(() => OnSent(r, ok, info)));
             PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape || (e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Escape)) { SetCover(!cover); e.Handled = true; } };
@@ -91,14 +95,35 @@ namespace ChatSkin
             ((TextBlock)fresh.Child).Foreground = Accent;
             DockPanel.SetDock(fresh, Dock.Top); side.Children.Add(fresh);
             fresh.Margin = new Thickness(8, 0, 8, 0);
-            var find = Row("⌕   채팅 검색", () => { if (!Kakao.ShowList()) Notice("카톡이 꺼져 있어요. 먼저 켜 주세요."); }); find.Margin = new Thickness(8, 0, 8, 14);
+            var find = Row("⌕   채팅 검색", () => { if (!Kakao.TogglePeek()) Notice("카톡이 꺼져 있어요. 먼저 켜 주세요."); }); find.Margin = new Thickness(8, 0, 8, 14);
             DockPanel.SetDock(find, Dock.Top); side.Children.Add(find);
             var cap = new TextBlock { Text = "최근 항목", FontSize = 12, Foreground = Soft, Margin = new Thickness(18, 0, 0, 6) };
             DockPanel.SetDock(cap, Dock.Top); side.Children.Add(cap);
             Border menuRow = null;
             menuRow = Row("설정", () => OpenMenu(menuRow)); menuRow.Margin = new Thickness(8);
             DockPanel.SetDock(menuRow, Dock.Bottom); side.Children.Add(menuRow);
-            side.Children.Add(new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false });
+            var open = new ScrollViewer { Content = recents, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(8, 0, 8, 0), Focusable = false, MaxHeight = 170 };
+            DockPanel.SetDock(open, Dock.Top); side.Children.Add(open);
+            listCap = new TextBlock { Text = "모든 채팅", FontSize = 12, Foreground = Soft, Margin = new Thickness(18, 14, 0, 6), Visibility = Visibility.Collapsed };
+            DockPanel.SetDock(listCap, Dock.Top); side.Children.Add(listCap);
+            listBox = new Border { ClipToBounds = true, Background = Brushes.Transparent, Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand, Child = listImage };
+            listImage.Stretch = Stretch.Fill; listImage.HorizontalAlignment = HorizontalAlignment.Left; listImage.VerticalAlignment = VerticalAlignment.Top;
+            RenderOptions.SetBitmapScalingMode(listImage, BitmapScalingMode.NearestNeighbor); // drawn pixel for pixel
+            listBox.MouseLeftButtonUp += (s, e) =>
+            {
+                if (picture == null || cover) return;
+                var at = e.GetPosition(listImage); double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
+                int x = (int)(at.X * k), y = (int)(at.Y * k);
+                if (x >= 0 && y >= 0 && x < picture.Width && y < picture.Height) { Notice(null); Kakao.PickRow(x + picture.Left, y); }
+            };
+            listBox.MouseWheel += (s, e) =>
+            {
+                // First move what is cut off at the bottom of the side bar, then let KakaoTalk scroll its list.
+                double max = Math.Max(0, listImage.Height - listBox.ActualHeight), next = Math.Max(0, Math.Min(max, listTop - e.Delta / 2.0));
+                if (next != listTop) { listTop = next; listImage.Margin = new Thickness(0, -listTop, 0, 0); } else Kakao.ScrollList(e.Delta);
+                e.Handled = true;
+            };
+            side.Children.Add(listBox);
             root.Children.Add(new Border { Background = Side, BorderBrush = Line, BorderThickness = new Thickness(0, 0, 1, 0), Child = side });
 
             var main = new DockPanel();
@@ -199,7 +224,7 @@ namespace ChatSkin
             var r = Kakao.Rooms.FirstOrDefault(x => x.Top == h);
             if (r == null || !Kakao.HideWindows) return;
             Kakao.DropTab(r);
-            if (fromKakao) { Open(r); ComeForward(); }
+            if (fromKakao || Kakao.Expecting) { Kakao.Arrived(); Open(r); ComeForward(); }
         }
 
         void ComeForward()
@@ -212,8 +237,19 @@ namespace ChatSkin
             Activate(); input.Focus();
         }
 
+        void DrawList()
+        {
+            bool on = picture != null && !cover;
+            listCap.Visibility = listImage.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            if (!on) return;
+            double k = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            var b = BitmapSource.Create(picture.Width, picture.Height, 96, 96, PixelFormats.Bgra32, null, picture.Pixels, picture.Width * 4); b.Freeze();
+            listImage.Source = b; listImage.Width = picture.Width / k; listImage.Height = picture.Height / k;
+        }
+
         void DrawRooms(Room[] rooms)
         {
+            DrawList();
             recents.Children.Clear();
             foreach (var r in rooms)
             {
