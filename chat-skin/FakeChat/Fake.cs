@@ -45,6 +45,7 @@ static class Fake
 
     static void Main(string[] a)
     {
+        if (a.Length == 0) { ShowWindow(FindWindow("EVA_Window_Dblclk", "카카오톡"), 5); return; } // starting it again brings the list back from the tray
         log = a[0];
         LoadLibrary("Msftedit.dll");
         foreach (var n in new[] { "EVA_Window_Dblclk", "EVA_VH_ListControl_Dblclk" })
@@ -75,7 +76,7 @@ static class Fake
             if (find != IntPtr.Zero && m.h == find && m.m == 0x100 && (int)m.w == 13)
             {
                 var s = new StringBuilder(100); GetWindowText(find, s, 100);
-                var hit = wins.Find(x => s.Length > 0 && x.Title.Contains(s.ToString())); if (hit != null) Go(hit.Title);
+                var hit = wins.Find(x => s.Length > 0 && x.Title.Contains(s.ToString())); if (hit != null) Go(hit.Title); else if (s.ToString() == "민서") Go("민서");
                 continue;
             }
             var w = wins.Find(x => x.Edit == m.h);
@@ -93,6 +94,8 @@ static class Fake
 
     [DllImport("user32")] static extern bool IsWindow(IntPtr h);
     // Brings a room to the front, opening its window again if it was closed.
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int c);
     static void Go(string title)
     {
         var w = wins.Find(x => x.Title == title);

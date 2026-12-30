@@ -164,44 +164,77 @@ namespace ChatSkin
         [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
 
-        /// KakaoTalk's search box for the list that is showing. It exists even while the box is folded away.
+        /// KakaoTalk's search box for the list that is showing. It sits next to the list, zero-sized while folded away.
+        /// Only that one will do: the lock screen has input boxes in the same window.
         IntPtr SearchBox()
         {
             if (main == null) return IntPtr.Zero;
-            IntPtr best = IntPtr.Zero; int score = -1;
-            foreach (var c in Children(main.Top))
-            {
-                if (!Win32.ClassOf(c).Equals("Edit", StringComparison.OrdinalIgnoreCase)) continue;
-                int n = (Win32.IsWindowVisible(c) ? 4 : 0) + (GetParent(c) == GetParent(main.List) ? 2 : 0) + (Win32.IsWindowVisible(GetParent(c)) ? 1 : 0);
-                if (n > score) { score = n; best = c; }
-            }
-            return best;
+            var pane = GetParent(main.List);
+            return Children(main.Top).FirstOrDefault(c => GetParent(c) == pane && Win32.ClassOf(c).Equals("Edit", StringComparison.OrdinalIgnoreCase));
         }
 
-        public void Search(string text)
+        string waitText; bool waitEnter; DateTime waitUntil; // typed while the list was still being fetched from the tray
+
+        public void Search(string text) { jobs.Enqueue(() => DoSearch(text)); wake.Set(); }
+
+        void DoSearch(string text)
         {
-            jobs.Enqueue(() =>
+            if (main == null) { waitText = text; waitUntil = DateTime.UtcNow.AddSeconds(8); return; }
+            waitText = null;
+            var box = SearchBox();
+            if (box == IntPtr.Zero)
             {
-                var box = SearchBox();
-                if (box == IntPtr.Zero) { if (text.Length > 0) { LastError = "no search box"; Trouble?.Invoke("검색 칸을 찾지 못했어요. 설정에서 '원래 목록 창 보기'를 눌러 찾아 주세요."); } return; }
-                Win32.SendText(box, 0x0C, IntPtr.Zero, text, 2, 1000, out _);
-                Thread.Sleep(120);
-            });
-            wake.Set();
+                if (text.Length > 0) { LastError = "no search box"; Trouble?.Invoke("검색 칸을 찾지 못했어요. 설정에서 '원래 목록 창 보기'를 눌러 찾아 주세요."); }
+                return;
+            }
+            Win32.SendText(box, 0x0C, IntPtr.Zero, text, 2, 1000, out _);
+            var before = main.List;
+            Thread.Sleep(300);
+            var now = ProbeMain(main.Top);
+            if (now != null) main.List = now.List;
+            if (text.Length == 0 || main.List != before || searchOpened == main.Top) return;
+            // No separate result list appeared: open the search field the way a person would, with Ctrl+F.
+            searchOpened = main.Top;
+            WithCtrl(GetParent(before), () => { Key(GetParent(before), 'F'); Thread.Sleep(80); });
+            Thread.Sleep(150);
+            Win32.SendText(box, 0x0C, IntPtr.Zero, text, 2, 1000, out _);
+            Thread.Sleep(200);
+        }
+        IntPtr searchOpened;
+
+        void WithCtrl(IntPtr target, Action act)
+        {
+            uint me = Win32.GetCurrentThreadId(), them = Win32.GetWindowThreadProcessId(target, out _);
+            if (!Win32.AttachThreadInput(me, them, true)) return;
+            var old = new byte[256];
+            try
+            {
+                Win32.GetKeyboardState(old);
+                var ks = new byte[256]; ks[0x11] = 0x80; ks[0xA2] = 0x80; Win32.SetKeyboardState(ks);
+                act();
+            }
+            finally { Win32.SetKeyboardState(old); Win32.AttachThreadInput(me, them, false); }
         }
 
         /// Enter in the search box: KakaoTalk opens the first match.
-        public void OpenFirst()
+        public void OpenFirst() { jobs.Enqueue(DoOpenFirst); wake.Set(); }
+
+        void DoOpenFirst()
         {
-            jobs.Enqueue(() =>
-            {
-                var box = SearchBox(); if (box == IntPtr.Zero) return;
-                Thread.Sleep(350); // let the results arrive
-                Win32.GetWindowThreadProcessId(main.Top, out var pid); AllowSetForegroundWindow(pid);
-                clicking = true; clickTry = 2; clickAt = DateTime.UtcNow;
-                Win32.PostMessage(box, 0x100, (IntPtr)13, (IntPtr)0x001C0001); Win32.PostMessage(box, 0x101, (IntPtr)13, (IntPtr)unchecked((int)0xC01C0001));
-            });
-            wake.Set();
+            if (main == null) { waitEnter = waitText != null; return; }
+            waitEnter = false;
+            var box = SearchBox(); if (box == IntPtr.Zero) return;
+            Thread.Sleep(350); // let the results arrive
+            Win32.GetWindowThreadProcessId(main.Top, out var pid); AllowSetForegroundWindow(pid);
+            clicking = true; clickTry = 2; clickAt = DateTime.UtcNow;
+            Win32.PostMessage(box, 0x100, (IntPtr)13, (IntPtr)0x001C0001); Win32.PostMessage(box, 0x101, (IntPtr)13, (IntPtr)unchecked((int)0xC01C0001));
+        }
+
+        void ResumeSearch()
+        {
+            if (waitText == null) return;
+            if (main != null) { bool enter = waitEnter; DoSearch(waitText); if (enter) DoOpenFirst(); }
+            else if (DateTime.UtcNow > waitUntil) { waitText = null; waitEnter = false; LastError = "main window did not come"; Trouble?.Invoke("카톡 목록을 불러오지 못했어요. 카톡을 한 번 열어 주세요."); }
         }
 
         /// Presses the friends (0) or chats (1) button on the left edge of KakaoTalk's main window.
@@ -308,6 +341,7 @@ namespace ChatSkin
                 {
                     while (jobs.TryDequeue(out var j)) j();
                     Scan();
+                    ResumeSearch();
                     CheckClick();
                     PollList();
                     foreach (var r in Rooms) Poll(r);
@@ -400,7 +434,7 @@ namespace ChatSkin
             if (!Win32.GetWindowRect(r.Top, out var rc)) return;
             if (OnScreen(rc))
             {
-                r.Home = rc;
+                if (!r.Hidden) r.Home = rc; // already hidden = a monitor was added, keep the real place
                 int x = Win32.GetSystemMetrics(76) + Win32.GetSystemMetrics(78) + 200;
                 Win32.SetWindowPos(r.Top, IntPtr.Zero, x, rc.T, 0, 0, 0x0001 | 0x0004 | 0x0010);
                 r.Hidden = false;

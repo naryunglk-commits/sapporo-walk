@@ -46,6 +46,14 @@ namespace ChatSkin
             if (tw < 100 || th < 100 || tw > 6000 || th > 6000) return null;
             double scale = 1; try { scale = GetDpiForWindow(top) / 96.0; } catch (EntryPointNotFoundException) { }
             var area = Rectangle.Intersect(new Rectangle(l.L - t.L, l.T - t.T, w, h), new Rectangle(0, 0, tw, th));
+            // KakaoTalk's scroll bar is a window of its own on the right edge.
+            Win32.EnumChildWindows(top, (c, _) =>
+            {
+                if (Win32.IsWindowVisible(c) && Win32.ClassOf(c) == "_EVA_CustomScrollCtrl" && Win32.GetWindowRect(c, out var r)
+                    && r.R - r.L > 0 && r.R - r.L < 40 && r.R >= l.R - 4 && r.L > l.L + w / 2 && r.T < l.B && r.B > l.T)
+                    area.Width = Math.Min(area.Width, r.L - t.L - area.X);
+                return true;
+            }, IntPtr.Zero);
             if (area.Width < 60 || area.Height < 20) return null;
             using (var bmp = new Bitmap(tw, th, PixelFormat.Format32bppRgb))
             {

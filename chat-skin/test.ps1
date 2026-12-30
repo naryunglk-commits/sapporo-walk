@@ -12,6 +12,7 @@ public static class W {
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
   public static void Wheel(int d){ mouse_event(0x800,0,0,unchecked((uint)d),IntPtr.Zero); }
   public static void CtrlWheel(int d){ keybd_event(0x11,0,0,IntPtr.Zero); System.Threading.Thread.Sleep(100); Wheel(d); System.Threading.Thread.Sleep(200); keybd_event(0x11,0,2,IntPtr.Zero); }
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   public static int Left(string t){ var r=new int[4]; GetWindowRect(FindWindow("EVA_Window_Dblclk",t),r); return r[0]; }
 }
 '@
@@ -93,6 +94,9 @@ Check 'a row in the strip opens a room' ((Log) -match 'SENT 동기 모임 \(4\):
 [W]::Click($m, 110, 100); Start-Sleep 1; Shot 6-new
 [W]::Click($m, 110, 133); Start-Sleep 1; Say '지민'; Start-Sleep 2; Say 'to-search'
 Check 'searching works from a new chat' ((Log) -match 'SENT 지민: to-search')
+[W]::ShowWindow([W]::FindWindow('EVA_Window_Dblclk', '카카오톡'), 0) | Out-Null; Start-Sleep 2
+[W]::Click($m, 110, 133); Start-Sleep -Milliseconds 300; Say '민서'; Start-Sleep 3; Say 'from-tray'
+Check 'searching works while KakaoTalk is in the tray' ((Log) -match 'SENT 민서: from-tray')
 Check 'real list stays hidden' ([W]::Left('카카오톡') -gt 1024)
 Shot 7-newroom
 [W]::Click($app.MainWindowHandle, 700, 56); [W]::CtrlWheel(120); [W]::CtrlWheel(120); Start-Sleep 1
