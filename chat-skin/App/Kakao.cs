@@ -111,10 +111,11 @@ namespace ChatSkin
             done.Set();
         }
 
-        static HashSet<uint> KakaoPids()
+        public static HashSet<uint> KakaoPids()
         {
             var s = new HashSet<uint>();
-            foreach (var p in Process.GetProcessesByName("KakaoTalk")) { s.Add((uint)p.Id); p.Dispose(); }
+            foreach (var p in Process.GetProcesses())
+                using (p) if (p.ProcessName.StartsWith("KakaoTalk", StringComparison.OrdinalIgnoreCase)) s.Add((uint)p.Id); // main program and any helper processes
             return s;
         }
 
@@ -338,21 +339,44 @@ namespace ChatSkin
             return l;
         }
 
+        static string Box(Win32.RECT r) => (r.R - r.L) + "x" + (r.B - r.T) + " @" + r.L + "," + r.T;
+
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.2.0 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.2.1 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
-            sb.AppendLine("KakaoTalk processes: " + pids.Count + ", last error: " + LastError);
-            foreach (var p in Process.GetProcessesByName("KakaoTalk"))
-                try { sb.AppendLine("version " + p.MainModule.FileVersionInfo.FileVersion); } catch { sb.AppendLine("version unknown"); }
+            sb.AppendLine("kakao processes: " + pids.Count + ", rooms: " + Rooms.Length + ", hide: " + HideWindows + ", last error: " + LastError);
+            sb.AppendLine("screen " + Win32.GetSystemMetrics(78) + "x" + Win32.GetSystemMetrics(79));
+            var names = new Dictionary<uint, string>();
+            foreach (var p in Process.GetProcesses())
+                using (p)
+                {
+                    names[(uint)p.Id] = p.ProcessName;
+                    if (pids.Contains((uint)p.Id)) try { sb.AppendLine(p.ProcessName + " " + p.MainModule.FileVersionInfo.FileVersion); } catch { sb.AppendLine(p.ProcessName + " version unknown"); }
+                }
+            int count = 0;
             Win32.EnumWindows((h, _) =>
             {
                 Win32.GetWindowThreadProcessId(h, out var pid);
-                if (!pids.Contains(pid) || !Win32.IsWindowVisible(h)) return true;
+                var cls = Win32.ClassOf(h); var title = Win32.TitleOf(h);
+                bool kakao = pids.Contains(pid), named = title == "카카오톡" || title == "KakaoTalk";
+                if (!kakao && !named && !cls.StartsWith("EVA_")) return true;
                 Win32.GetWindowRect(h, out var r);
-                sb.AppendLine(Win32.ClassOf(h) + " " + (r.R - r.L) + "x" + (r.B - r.T));
-                foreach (var c in Children(h)) { Win32.GetWindowRect(c, out r); sb.AppendLine("  " + Win32.ClassOf(c) + (Win32.IsWindowVisible(c) ? " " : " hidden ") + (r.R - r.L) + "x" + (r.B - r.T)); }
+                bool vis = Win32.IsWindowVisible(h);
+                if (!vis && r.R - r.L < 100) return true; // helper windows
+                if (++count > 40) return false;
+                sb.AppendLine((vis ? "" : "hidden ") + (Win32.IsIconic(h) ? "minimized " : "") + cls + " " + Box(r) + (named ? " [main title]" : title.Length > 0 ? " [other title]" : "") + (kakao ? "" : " process=" + (names.TryGetValue(pid, out var n) ? n : "?")));
+                if (!vis) return true;
+                int kids = 0;
+                foreach (var c in Children(h))
+                {
+                    if (++kids > 40) break;
+                    Win32.GetWindowRect(c, out r);
+                    // KakaoTalk's own pane names look like OnlineMainView_0x1234. Any other title is left out.
+                    var pane = Regex.Match(Win32.TitleOf(c), @"^([A-Za-z]+View)_0x");
+                    sb.AppendLine("  " + (Win32.IsWindowVisible(c) ? "" : "hidden ") + Win32.ClassOf(c) + " " + Box(r) + (pane.Success ? " " + pane.Groups[1].Value : ""));
+                }
                 return true;
             }, IntPtr.Zero);
             foreach (var r in Rooms) sb.AppendLine("room: messages=" + (r.Messages?.Count.ToString() ?? "none") + " failures=" + r.Failures);

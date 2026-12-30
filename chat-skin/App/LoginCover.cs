@@ -83,8 +83,7 @@ namespace ChatSkin
         {
             if ((DateTime.UtcNow - pidsAt).TotalSeconds > 1)
             {
-                pids = new HashSet<uint>(); pidsAt = DateTime.UtcNow;
-                foreach (var p in Process.GetProcessesByName("KakaoTalk")) { pids.Add((uint)p.Id); p.Dispose(); }
+                pids = Kakao.KakaoPids(); pidsAt = DateTime.UtcNow;
             }
             var found = new Dictionary<IntPtr, List<Rectangle>>();
             if (enabled() && pids.Count > 0)
