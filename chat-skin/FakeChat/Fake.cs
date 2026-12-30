@@ -82,6 +82,10 @@ static class Fake
             var w = wins.Find(x => x.Edit == m.h);
             if (w != null && m.m == 0x100 && (int)m.w == 13)
             {
+                // The rooms differ on purpose: one only listens while focused, one sends with Ctrl+Enter.
+                bool ctrl = GetKeyState(0x11) < 0;
+                if (w.Title == "민서" && GetFocus() != w.Edit) continue;
+                if (ctrl != w.Title.StartsWith("동기")) { var t = new StringBuilder(4000); GetWindowText(w.Edit, t, 4000); SetWindowText(w.Edit, t + "\r\n"); continue; }
                 var s = new StringBuilder(4000); GetWindowText(w.Edit, s, 4000); SetWindowText(w.Edit, "");
                 File.AppendAllText(log, "SENT " + w.Title + ": " + s + "\n");
                 w.Lines.Add("[나령] [오후 1:07] " + s); InvalidateRect(w.List, IntPtr.Zero, true);
@@ -96,6 +100,7 @@ static class Fake
     // Brings a room to the front, opening its window again if it was closed.
     [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
     [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32")] static extern IntPtr GetFocus();
     static void Go(string title)
     {
         var w = wins.Find(x => x.Title == title);

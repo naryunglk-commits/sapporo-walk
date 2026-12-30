@@ -32,7 +32,7 @@ function Yellow {
 }
 function StartApp($exe) { Start-Process $exe; Start-Sleep 5; Get-Process ChatSkin -ErrorAction Ignore | Select-Object -First 1 }
 $inst = "$env:LOCALAPPDATA\Programs\ChatSkin\ChatSkin.exe"
-function Say($text) { [Windows.Forms.Clipboard]::SetText($text); [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 }
+function Say($text) { [Windows.Forms.Clipboard]::SetText($text); [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 5 }
 # --- login screen ---
 $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"", 'login' -PassThru; Start-Sleep 2
 Check 'login screen is yellow without the app' ((Yellow) -gt 500)
@@ -98,6 +98,7 @@ Check 'searching works from a new chat' ((Log) -match 'SENT 지민: to-search')
 [W]::Click($m, 110, 133); Start-Sleep -Milliseconds 300; Say '민서'; Start-Sleep 3; Say 'from-tray'
 Check 'searching works while KakaoTalk is in the tray' ((Log) -match 'SENT 민서: from-tray')
 Check 'real list stays hidden' ([W]::Left('카카오톡') -gt 1024)
+Check 'nothing was sent twice' (([regex]::Matches((Log), 'SENT ')).Count -eq 6)
 Shot 7-newroom
 [W]::Click($app.MainWindowHandle, 700, 56); [W]::CtrlWheel(120); [W]::CtrlWheel(120); Start-Sleep 1
 Check 'ctrl and wheel change the text size' ((Get-Content "$env:APPDATA\ChatSkin\zoom.txt") -eq '1.2')

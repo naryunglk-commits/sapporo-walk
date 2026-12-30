@@ -213,7 +213,7 @@ namespace ChatSkin
                 var ks = new byte[256]; ks[0x11] = 0x80; ks[0xA2] = 0x80; Win32.SetKeyboardState(ks);
                 act();
             }
-            finally { Win32.SetKeyboardState(old); Win32.AttachThreadInput(me, them, false); }
+            finally { Release(old); Win32.AttachThreadInput(me, them, false); }
         }
 
         /// Enter in the search box: KakaoTalk opens the first match.
@@ -543,7 +543,7 @@ namespace ChatSkin
                 Key(list, 'C');
                 for (int i = 0; i < 40 && !copied; i++) { Thread.Sleep(15); copied = Win32.GetClipboardSequenceNumber() != seq; }
             }
-            finally { Win32.SetKeyboardState(old); Win32.AttachThreadInput(me, them, false); }
+            finally { Release(old); Win32.AttachThreadInput(me, them, false); }
             if (!copied) { LastError = "copy did not reach the clipboard"; return null; }
             Thread.Sleep(30);
             var text = Win32.ClipboardText();
@@ -561,18 +561,66 @@ namespace ChatSkin
         string DoSend(Room r, string text)
         {
             if (!Win32.IsWindow(r.Edit)) return "대화방이 닫혔어요. 카톡에서 다시 열어 주세요.";
-            if (Win32.SendText(r.Edit, 0x0C, IntPtr.Zero, text, 2, 2000, out _) == IntPtr.Zero) return "카톡이 응답하지 않아요.";
-            Thread.Sleep(60);
-            Win32.PostMessage(r.Edit, 0x100, (IntPtr)0x0D, (IntPtr)0x001C0001);
-            Win32.PostMessage(r.Edit, 0x101, (IntPtr)0x0D, (IntPtr)unchecked((int)0xC01C0001));
-            for (int i = 0; i < 30; i++)
+            // 0: plain Enter. 1: the same with the input box focused. 2: Ctrl+Enter, for people whose Enter makes a new line.
+            string trail = "";
+            foreach (int way in new[] { 0, 1, 2 })
             {
-                Thread.Sleep(50);
-                Win32.SendMsg(r.Edit, 0x0E, IntPtr.Zero, IntPtr.Zero, 2, 500, out var len);
-                if (len == IntPtr.Zero) { Thread.Sleep(150); if (r == selected) Refresh(r); return null; }
+                if (Win32.SendText(r.Edit, 0x0C, IntPtr.Zero, text, 2, 2000, out _) == IntPtr.Zero) return "카톡이 응답하지 않아요.";
+                Thread.Sleep(60);
+                int full = Length(r.Edit), left = Press(r.Edit, way, full);
+                if (left == 0)
+                {
+                    if (way > 0) LastError = "sent with way " + way + trail;
+                    Thread.Sleep(150); if (r == selected) Refresh(r); return null;
+                }
+                trail += " [" + way + ": " + full + " to " + left + "]";
+                // The text is still in KakaoTalk's box, so it was not sent and trying again cannot send it twice.
             }
+            LastError = "send failed" + trail;
             Win32.SendText(r.Edit, 0x0C, IntPtr.Zero, "", 2, 2000, out _); // don't leave the text sitting in KakaoTalk
-            return "전송되지 않았어요. 카톡 설정에서 Enter 키가 '전송'인지 확인해 주세요.";
+            return "전송되지 않았어요. 한 번 더 눌러 보고, 계속 안 되면 설정에서 '문제 정보 복사'를 눌러 보내 주세요.";
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr h);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int k);
+
+        /// Leaves no Ctrl, Shift or Alt behind that the user is not really holding. A stuck one turns Enter into something else.
+        static void Release(byte[] keys)
+        {
+            foreach (int k in new[] { 0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5 }) if (GetAsyncKeyState(k) >= 0) keys[k] = 0;
+            Win32.SetKeyboardState(keys);
+        }
+
+        static int Length(IntPtr edit) => Win32.SendMsg(edit, 0x0E, IntPtr.Zero, IntPtr.Zero, 2, 500, out var n) == IntPtr.Zero ? -1 : (int)n;
+
+        /// Presses Enter in the input box and waits for it to empty. Returns how much text is left.
+        static int Press(IntPtr edit, int way, int full)
+        {
+            uint me = Win32.GetCurrentThreadId(), them = Win32.GetWindowThreadProcessId(edit, out _);
+            bool joined = Win32.AttachThreadInput(me, them, true);
+            var old = new byte[256];
+            int left = full;
+            try
+            {
+                if (joined)
+                {
+                    Win32.GetKeyboardState(old);
+                    var ks = new byte[256];
+                    if (way == 2) { ks[0x11] = 0x80; ks[0xA2] = 0x80; }
+                    if (way > 0) SetFocus(edit);
+                    Win32.SetKeyboardState(ks);
+                }
+                Win32.PostMessage(edit, 0x100, (IntPtr)0x0D, (IntPtr)0x001C0001);
+                Win32.PostMessage(edit, 0x101, (IntPtr)0x0D, (IntPtr)unchecked((int)0xC01C0001));
+                for (int i = 0; i < 24; i++)
+                {
+                    Thread.Sleep(50);
+                    left = Length(edit);
+                    if (left == 0 || left > full) break; // sent, or a new line was added instead
+                }
+            }
+            finally { if (joined) { Release(old); Win32.AttachThreadInput(me, them, false); } }
+            return left;
         }
 
         static readonly Regex Head = new Regex(@"^\[(.+?)\] \[((?:(?:오전|오후|AM|PM) ?)?\d{1,2}:\d{2}(?: ?(?:AM|PM))?)\] ?(.*)$", RegexOptions.Compiled);
@@ -599,7 +647,7 @@ namespace ChatSkin
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.6.0 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.6.1 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
             sb.AppendLine("kakao processes: " + pids.Count + ", rooms: " + Rooms.Length + ", main: " + (main == null ? "no" : main.Hidden ? "hidden" : "shown") + ", list: " + (listBroken ? "blank" : listShown ? "ok" : "none") + ", hide: " + HideWindows + ", last error: " + LastError);
             sb.AppendLine("screen " + Win32.GetSystemMetrics(78) + "x" + Win32.GetSystemMetrics(79));
