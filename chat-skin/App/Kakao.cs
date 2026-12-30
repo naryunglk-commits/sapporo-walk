@@ -563,18 +563,24 @@ namespace ChatSkin
             if (!Win32.IsWindow(r.Edit)) return "대화방이 닫혔어요. 카톡에서 다시 열어 주세요.";
             // 0: plain Enter. 1: the same with the input box focused. 2: Ctrl+Enter, for people whose Enter makes a new line.
             string trail = "";
+            int full = 0, left = -1;
             foreach (int way in new[] { 0, 1, 2 })
             {
-                if (Win32.SendText(r.Edit, 0x0C, IntPtr.Zero, text, 2, 2000, out _) == IntPtr.Zero) return "카톡이 응답하지 않아요.";
-                Thread.Sleep(60);
-                int full = Length(r.Edit), left = Press(r.Edit, way, full);
+                // Put the text in only at first, or again when Enter just added a new line. If KakaoTalk was merely slow,
+                // the box empties by itself and another Enter on an empty box does nothing, so nothing is sent twice.
+                if (way == 0 || left > full)
+                {
+                    if (Win32.SendText(r.Edit, 0x0C, IntPtr.Zero, text, 2, 2000, out _) == IntPtr.Zero) return "카톡이 응답하지 않아요.";
+                    Thread.Sleep(60);
+                    full = Length(r.Edit);
+                }
+                left = Press(r.Edit, way, full);
                 if (left == 0)
                 {
                     if (way > 0) LastError = "sent with way " + way + trail;
                     Thread.Sleep(150); if (r == selected) Refresh(r); return null;
                 }
                 trail += " [" + way + ": " + full + " to " + left + "]";
-                // The text is still in KakaoTalk's box, so it was not sent and trying again cannot send it twice.
             }
             LastError = "send failed" + trail;
             Win32.SendText(r.Edit, 0x0C, IntPtr.Zero, "", 2, 2000, out _); // don't leave the text sitting in KakaoTalk
