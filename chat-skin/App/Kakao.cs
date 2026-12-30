@@ -312,7 +312,7 @@ namespace ChatSkin
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.0.0 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.1.0 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
             sb.AppendLine("KakaoTalk processes: " + pids.Count + ", last error: " + LastError);
             foreach (var p in Process.GetProcessesByName("KakaoTalk"))
@@ -323,7 +323,7 @@ namespace ChatSkin
                 if (!pids.Contains(pid) || !Win32.IsWindowVisible(h)) return true;
                 Win32.GetWindowRect(h, out var r);
                 sb.AppendLine(Win32.ClassOf(h) + " " + (r.R - r.L) + "x" + (r.B - r.T));
-                foreach (var c in Children(h)) { Win32.GetWindowRect(c, out r); sb.AppendLine("  " + Win32.ClassOf(c) + " " + (r.R - r.L) + "x" + (r.B - r.T)); }
+                foreach (var c in Children(h)) { Win32.GetWindowRect(c, out r); sb.AppendLine("  " + Win32.ClassOf(c) + (Win32.IsWindowVisible(c) ? " " : " hidden ") + (r.R - r.L) + "x" + (r.B - r.T)); }
                 return true;
             }, IntPtr.Zero);
             foreach (var r in Rooms) sb.AppendLine("room: messages=" + (r.Messages?.Count.ToString() ?? "none") + " failures=" + r.Failures);

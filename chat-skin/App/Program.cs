@@ -49,6 +49,7 @@ namespace ChatSkin
         readonly Dictionary<IntPtr, string> aliases = new Dictionary<IntPtr, string>();
         readonly Dictionary<IntPtr, string> drafts = new Dictionary<IntPtr, string>();
         readonly string settings = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatSkin", "me.txt");
+        LoginCover login;
         Room current;
         bool cover;
         string me = "", lastSent;
@@ -68,8 +69,8 @@ namespace ChatSkin
             Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { bool learned = LearnName(r); if ((learned || r == current) && !cover) Render(); }));
             Kakao.SendFinished += (r, ok, info) => Dispatcher.BeginInvoke(new Action(() => OnSent(r, ok, info)));
             PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape || (e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Escape)) { SetCover(!cover); e.Handled = true; } };
-            Closing += (s, e) => { Hide(); Kakao.Stop(); };
-            Loaded += (s, e) => { input.Focus(); Kakao.Start(); };
+            Closing += (s, e) => { Hide(); login?.Dispose(); Kakao.Stop(); };
+            Loaded += (s, e) => { input.Focus(); Kakao.Start(); login = new LoginCover(() => Kakao.HideWindows); };
             OnRooms();
         }
 

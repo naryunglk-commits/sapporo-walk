@@ -21,6 +21,33 @@ function Shot($n) {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
   $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $i.Dispose()
 }
+function Yellow {
+  $i = New-Object Drawing.Bitmap 360, 580; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(300, 60, 0, 0, $i.Size); $n = 0
+  for ($x = 5; $x -lt 360; $x += 10) { for ($y = 5; $y -lt 580; $y += 10) { $c = $i.GetPixel($x, $y); if ($c.R -gt 230 -and $c.G -gt 200 -and $c.B -lt 60) { $n++ } } }
+  $g.Dispose(); $i.Dispose(); $n
+}
+# --- login screen ---
+$fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"", 'login' -PassThru; Start-Sleep 2
+Check 'login screen is yellow without the app' ((Yellow) -gt 500)
+$fake.Kill(); Start-Sleep 1
+$app = Start-Process App\bin\Release\net48\ChatSkin.exe -PassThru; Start-Sleep 4
+$fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"", 'login' -PassThru; Start-Sleep 3
+$h = [W]::FindWindow('EVA_Window', '카카오톡'); [W]::SetForegroundWindow($h) | Out-Null
+[W]::Click($h, 150, 302); Start-Sleep 1
+[Windows.Forms.SendKeys]::SendWait('test1234'); Start-Sleep 1
+Check 'no yellow is visible' ((Yellow) -eq 0)
+Shot 5-login
+[Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 2
+Check 'password reached the real box' ((Get-Content $log -Raw -Encoding UTF8) -match 'LOGIN test1234')
+Shot 6-after-login
+$fake.Kill(); Start-Sleep 1
+$fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"", 'login' -PassThru; Start-Sleep 3
+[W]::Click([W]::FindWindow('EVA_Window', '카카오톡'), 180, 552); Start-Sleep 1
+Check 'the original screen can be shown' ((Yellow) -gt 300)
+$fake.Kill(); $app.CloseMainWindow() | Out-Null; Start-Sleep 3
+Check 'app closed after login' $app.HasExited
+Remove-Item "$env:APPDATA\ChatSkin" -Recurse -Force -ErrorAction Ignore
+# --- chat rooms ---
 [Windows.Forms.Clipboard]::SetText('내가 복사해 둔 글')
 $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"" -PassThru
 Start-Sleep 2; Shot 0-before

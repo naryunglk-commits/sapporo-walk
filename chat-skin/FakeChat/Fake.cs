@@ -38,6 +38,9 @@ static class Fake
     static readonly List<Win> wins = new List<Win>();
     static readonly Proc proc = Handle;
     static string log;
+    static IntPtr login, pass;
+    [DllImport("gdi32")] static extern IntPtr CreateSolidBrush(uint c);
+    [DllImport("user32")] static extern bool DestroyWindow(IntPtr h);
 
     static void Main(string[] a)
     {
@@ -45,10 +48,24 @@ static class Fake
         LoadLibrary("Msftedit.dll");
         foreach (var n in new[] { "EVA_Window_Dblclk", "EVA_VH_ListControl_Dblclk" })
         { var c = new WC { name = n, proc = proc, bg = (IntPtr)6 }; RegisterClass(ref c); }
+        if (a.Length > 1)
+        {
+            var yc = new WC { name = "EVA_Window", proc = proc, bg = CreateSolidBrush(0x00E5FA) }; RegisterClass(ref yc); // KakaoTalk yellow
+            login = CreateWindowEx(0, "EVA_Window", "카카오톡", 0x90000000, 300, 60, 360, 580, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            CreateWindowEx(0, "Edit", "me@example.com", 0x50000080, 70, 250, 220, 24, login, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            pass = CreateWindowEx(0, "Edit", "", 0x500000A0, 70, 290, 220, 24, login, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        }
+        else {
         Make("지민", 60, new List<string> { "2026년 12월 30일 수요일", "[지민] [오후 12:58] 오늘 점심 뭐 먹었어?", "[나령] [오후 12:59] 김치찌개!", "[지민] [오후 1:00] 부럽다", "[지민] [오후 1:01] 저녁에 시간 돼?\n7시쯤 강남에서 볼까" });
         Make("동기 모임 (4)", 480, new List<string> { "[수아] [오후 1:02] 주말에 모이는 거 맞지?", "[도윤] [오후 1:03] 응 토요일" });
+        }
         while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0)
         {
+            if (pass != IntPtr.Zero && m.h == pass && m.m == 0x100 && (int)m.w == 13)
+            {
+                var s = new StringBuilder(100); GetWindowText(pass, s, 100);
+                File.AppendAllText(log, "LOGIN " + s + "\n"); DestroyWindow(login); continue;
+            }
             var w = wins.Find(x => x.Edit == m.h);
             if (w != null && m.m == 0x100 && (int)m.w == 13)
             {
