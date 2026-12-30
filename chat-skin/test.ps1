@@ -6,17 +6,20 @@ public static class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, int[] r);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+  public static void Click(IntPtr h, int x, int y){ var r=new int[4]; GetWindowRect(h,r); SetCursorPos(r[0]+x,r[1]+y); mouse_event(2,0,0,0,IntPtr.Zero); mouse_event(4,0,0,0,IntPtr.Zero); }
   public static int Left(string t){ var r=new int[4]; GetWindowRect(FindWindow("EVA_Window_Dblclk",t),r); return r[0]; }
 }
 '@
 New-Item -ItemType Directory -Force out | Out-Null
 $log = "$PWD\out\fake.txt"; Remove-Item $log -ErrorAction Ignore
 Remove-Item "$env:APPDATA\ChatSkin" -Recurse -Force -ErrorAction Ignore
-$fail = 0
+$fail = 0; $ErrorActionPreference = 'Continue'
 function Check($name, $ok) { if ($ok) { "PASS $name" } else { "FAIL $name"; $script:fail++ } }
 function Shot($n) {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
-  $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\out\$n.png"); $g.Dispose(); $i.Dispose()
+  $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $i.Dispose()
 }
 [Windows.Forms.Clipboard]::SetText('내가 복사해 둔 글')
 $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"" -PassThru
@@ -28,8 +31,9 @@ Check 'real window moved off screen' ([W]::Left('지민') -gt [Windows.Forms.Scr
 Check 'conversation was read' ((Get-Content $log -Raw -Encoding UTF8) -match 'COPIED')
 Check 'clipboard was given back' ([Windows.Forms.Clipboard]::GetText() -eq '내가 복사해 둔 글')
 Check 'my name was learned' ((Get-Content "$env:APPDATA\ChatSkin\me.txt" -Raw -Encoding UTF8) -match '나령')
-Shot 1-chat
+Shot 1-group
 $app.Refresh(); [W]::SetForegroundWindow($app.MainWindowHandle) | Out-Null; Start-Sleep 1
+[W]::Click($app.MainWindowHandle, 110, 215); Start-Sleep 3; Shot 1-room
 [Windows.Forms.Clipboard]::SetText('응 7시 좋아!'); [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300
 [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 6
 $t = Get-Content $log -Raw -Encoding UTF8
@@ -42,5 +46,6 @@ $app.CloseMainWindow() | Out-Null; Start-Sleep 3
 Check 'app closed' $app.HasExited
 Check 'real window is back' ([W]::Left('지민') -eq 60)
 Shot 4-after
+Get-ChildItem out\*.jpg | ForEach-Object { "IMG $($_.BaseName) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName)))" }
 $fake.Kill(); Get-Content $log -Encoding UTF8
 exit $fail

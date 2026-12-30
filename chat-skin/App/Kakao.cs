@@ -41,6 +41,7 @@ namespace ChatSkin
         volatile bool stop;
         volatile Room selected;
         public volatile bool HideWindows = true;
+        public volatile bool NeedName; // still unknown which sender is the user: read every open room once to find out
         public string LastError = "";
         ITaskbarList taskbar;
 
@@ -182,6 +183,7 @@ namespace ChatSkin
             bool changed = !r.HasHash || (ok && h != r.Hash);
             if (r != selected)
             {
+                if (NeedName && r.Messages == null && r.Failures < 2) { Refresh(r); return; }
                 if (ok && r.HasHash && changed) { if (!r.Unread) { r.Unread = true; RoomsChanged?.Invoke(); } }
                 if (ok) { r.Hash = h; r.HasHash = true; }
                 return;

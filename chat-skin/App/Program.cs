@@ -61,9 +61,11 @@ namespace ChatSkin
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             Icon = StarIcon();
             try { me = File.ReadAllText(settings).Trim(); } catch { }
+            Kakao.NeedName = me.Length == 0;
+            Width = Math.Min(Width, SystemParameters.WorkArea.Width); Height = Math.Min(Height, SystemParameters.WorkArea.Height);
             Content = Layout();
             Kakao.RoomsChanged += () => Dispatcher.BeginInvoke(new Action(OnRooms));
-            Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { if (r == current && !cover) { LearnName(r); Render(); } }));
+            Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { bool learned = LearnName(r); if ((learned || r == current) && !cover) Render(); }));
             Kakao.SendFinished += (r, ok, info) => Dispatcher.BeginInvoke(new Action(() => OnSent(r, ok, info)));
             PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape || (e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Escape)) { SetCover(!cover); e.Handled = true; } };
             Closing += (s, e) => { Hide(); Kakao.Stop(); };
@@ -250,18 +252,19 @@ namespace ChatSkin
         void Notice(string t) { notice.Text = t ?? ""; notice.Visibility = t == null ? Visibility.Collapsed : Visibility.Visible; }
 
         // ---------- which messages are mine ----------
-        void LearnName(Room r)
+        bool LearnName(Room r)
         {
-            if (me.Length > 0 || r.Messages == null) return;
+            if (me.Length > 0 || r.Messages == null) return false;
             var last = r.Messages.LastOrDefault(m => !m.System);
-            if (lastSent != null && last != null && last.Text.Replace("\r", "") == lastSent.Replace("\r", "")) { SaveName(last.Sender); return; }
+            if (lastSent != null && r == current && last != null && last.Text.Replace("\r", "") == lastSent.Replace("\r", "")) { SaveName(last.Sender); return true; }
             var names = r.Messages.Where(m => !m.System && !string.IsNullOrEmpty(m.Sender)).Select(m => m.Sender).Distinct().ToArray();
-            if (names.Length == 2 && names.Count(n => n == r.Title) == 1) SaveName(names.First(n => n != r.Title));
+            if (names.Length == 2 && names.Count(n => n == r.Title) == 1) { SaveName(names.First(n => n != r.Title)); return true; }
+            return false;
         }
 
         void SaveName(string n)
         {
-            me = n;
+            me = n; Kakao.NeedName = false;
             try { Directory.CreateDirectory(Path.GetDirectoryName(settings)); File.WriteAllText(settings, n); } catch { }
         }
 
