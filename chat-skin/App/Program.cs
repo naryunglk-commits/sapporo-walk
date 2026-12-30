@@ -201,7 +201,7 @@ namespace ChatSkin
                     DockPanel.SetDock(dot, Dock.Right); g.Children.Add(dot); g.Children.Add(t); row.Child = g;
                 }
                 if (r == current && !cover) { row.Tag = "on"; row.Background = Hover; }
-                row.ToolTip = r.Title;
+                if (!cover) { row.ToolTip = r.Title; ToolTipService.SetInitialShowDelay(row, 1200); } // the real name, never while covered
                 row.ContextMenu = new ContextMenu();
                 row.ContextMenu.Items.Add(Item("대화방 닫기", () => Kakao.Close(room)));
                 recents.Children.Add(row);
