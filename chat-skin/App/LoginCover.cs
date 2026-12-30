@@ -18,10 +18,14 @@ namespace ChatSkin
         [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEvent p, uint pid, uint tid, uint f);
         [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr h);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
-        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
-        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+
+        public event Action WindowShown;               // KakaoTalk opened some window
+        public event Action<IntPtr, bool> Fronted;     // a window came to the front; true = straight from another visible KakaoTalk window
+        IntPtr lastFront;
 
         readonly Forms.Timer timer = new Forms.Timer { Interval = 100 };
         readonly WinEvent onEvent;
@@ -45,8 +49,16 @@ namespace ChatSkin
                     if (!Win32.ClassOf(h).StartsWith("EVA_")) return;
                     Win32.GetWindowThreadProcessId(h, out var pid);
                     if (!pids.Contains(pid)) pidsAt = DateTime.MinValue;
+                    WindowShown?.Invoke();
                 }
-                else if (sheets.Count == 0) return;
+                else
+                {
+                    var before = lastFront; lastFront = h;
+                    Win32.GetWindowThreadProcessId(h, out var now); Win32.GetWindowThreadProcessId(before, out var was);
+                    // If the earlier window has just been closed, Windows chose this one, not the user.
+                    if (pids.Contains(now)) Fronted?.Invoke(h, before != h && was == now && Win32.IsWindowVisible(before) && !Win32.IsIconic(before));
+                    if (sheets.Count == 0) return;
+                }
                 Tick();
             };
             hookShow = SetWinEventHook(0x8002, 0x8002, IntPtr.Zero, onEvent, 0, 0, 2);

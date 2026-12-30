@@ -38,7 +38,8 @@ static class Fake
     static readonly List<Win> wins = new List<Win>();
     static readonly Proc proc = Handle;
     static string log;
-    static IntPtr login, pass;
+    static IntPtr login, pass, list;
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("gdi32")] static extern IntPtr CreateSolidBrush(uint c);
     [DllImport("user32")] static extern bool DestroyWindow(IntPtr h);
 
@@ -58,6 +59,7 @@ static class Fake
         else {
         Make("지민", 60, new List<string> { "2026년 12월 30일 수요일", "[지민] [오후 12:58] 오늘 점심 뭐 먹었어?", "[나령] [오후 12:59] 김치찌개!", "[지민] [오후 1:00] 부럽다", "[지민] [오후 1:01] 저녁에 시간 돼?\n7시쯤 강남에서 볼까" });
         Make("동기 모임 (4)", 480, new List<string> { "[수아] [오후 1:02] 주말에 모이는 거 맞지?", "[도윤] [오후 1:03] 응 토요일" });
+        list = CreateWindowEx(8, "EVA_Window_Dblclk", "카카오톡", 0x90000000, 860, 300, 150, 200, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
         }
         while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0)
         {
@@ -107,6 +109,12 @@ static class Fake
                 }
                 return IntPtr.Zero;
             }
+        }
+        if (h == list && h != IntPtr.Zero && m == 0x202) // stands in for the chat list: top half = an open room, bottom half = a new one
+        {
+            if (((long)l >> 16) < 100) SetForegroundWindow(wins[1].Top);
+            else { Make("민서", 200, new List<string> { "[민서] [오후 1:20] 새로 연 방이야" }); SetForegroundWindow(wins[2].Top); }
+            return IntPtr.Zero;
         }
         if (win != null && h == win.Top)
         {

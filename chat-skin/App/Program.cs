@@ -20,9 +20,10 @@ namespace ChatSkin
         [STAThread]
         static void Main()
         {
+            if (Setup.MoveIn()) return;
             using (var one = new Mutex(true, "ChatSkin.single", out bool first))
             {
-                if (!first) return;
+                if (!first) { Setup.ShowRunning(); return; }
                 var app = new Application();
                 var w = new MainWindow();
                 app.DispatcherUnhandledException += (s, e) => { w.Kakao.LastError = e.Exception.Message; e.Handled = true; };
@@ -67,10 +68,12 @@ namespace ChatSkin
             Content = Layout();
             Kakao.RoomsChanged += () => Dispatcher.BeginInvoke(new Action(OnRooms));
             Kakao.MessagesChanged += r => Dispatcher.BeginInvoke(new Action(() => { bool learned = LearnName(r); if ((learned || r == current) && !cover) Render(); }));
+            Kakao.RoomOpened += r => Dispatcher.BeginInvoke(new Action(() => { if (Kakao.HideWindows && Kakao.Rooms.Contains(r)) { OnRooms(); Open(r); ComeForward(); } }));
             Kakao.SendFinished += (r, ok, info) => Dispatcher.BeginInvoke(new Action(() => OnSent(r, ok, info)));
             PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape || (e.Key == Key.ImeProcessed && e.ImeProcessedKey == Key.Escape)) { SetCover(!cover); e.Handled = true; } };
             Closing += (s, e) => { Hide(); login?.Dispose(); Kakao.Stop(); };
-            Loaded += (s, e) => { input.Focus(); Kakao.Start(); login = new LoginCover(() => Kakao.HideWindows); };
+            Loaded += (s, e) => { input.Focus(); Kakao.Start(); login = new LoginCover(() => Kakao.HideWindows); login.WindowShown += Kakao.Wake; login.Fronted += OnFronted; };
+            Activated += (s, e) => Kakao.Active = true; Deactivated += (s, e) => Kakao.Active = false;
             OnRooms();
         }
 
@@ -87,6 +90,9 @@ namespace ChatSkin
             var fresh = Row("＋   새 채팅", () => SetCover(true)); fresh.Margin = new Thickness(8, 0, 8, 14);
             ((TextBlock)fresh.Child).Foreground = Accent;
             DockPanel.SetDock(fresh, Dock.Top); side.Children.Add(fresh);
+            fresh.Margin = new Thickness(8, 0, 8, 0);
+            var find = Row("⌕   채팅 검색", () => { if (!Kakao.ShowList()) Notice("카톡이 꺼져 있어요. 먼저 켜 주세요."); }); find.Margin = new Thickness(8, 0, 8, 14);
+            DockPanel.SetDock(find, Dock.Top); side.Children.Add(find);
             var cap = new TextBlock { Text = "최근 항목", FontSize = 12, Foreground = Soft, Margin = new Thickness(18, 0, 0, 6) };
             DockPanel.SetDock(cap, Dock.Top); side.Children.Add(cap);
             Border menuRow = null;
@@ -185,6 +191,25 @@ namespace ChatSkin
             if (current == null && rooms.Length > 0 && !cover) { Open(rooms[0]); return; }
             DrawRooms(rooms);
             if (current == null) Render();
+        }
+
+        // The user picked a room in KakaoTalk's own list. Its real window is off screen, so show it here.
+        void OnFronted(IntPtr h, bool fromKakao)
+        {
+            var r = Kakao.Rooms.FirstOrDefault(x => x.Top == h);
+            if (r == null || !Kakao.HideWindows) return;
+            Kakao.DropTab(r);
+            if (fromKakao) { Open(r); ComeForward(); }
+        }
+
+        void ComeForward()
+        {
+            var h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            uint me = Win32.GetCurrentThreadId(), front = Win32.GetWindowThreadProcessId(LoginCover.GetForegroundWindow(), out _);
+            bool joined = front != 0 && front != me && Win32.AttachThreadInput(me, front, true); // Windows only lets the front program hand over focus
+            try { Topmost = true; LoginCover.SetForegroundWindow(h); Topmost = false; } finally { if (joined) Win32.AttachThreadInput(me, front, false); }
+            Activate(); input.Focus();
         }
 
         void DrawRooms(Room[] rooms)

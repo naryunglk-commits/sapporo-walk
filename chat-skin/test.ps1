@@ -26,11 +26,17 @@ function Yellow {
   for ($x = 5; $x -lt 360; $x += 10) { for ($y = 5; $y -lt 580; $y += 10) { $c = $i.GetPixel($x, $y); if ($c.R -gt 230 -and $c.G -gt 200 -and $c.B -lt 60) { $n++ } } }
   $g.Dispose(); $i.Dispose(); $n
 }
+function StartApp($exe) { Start-Process $exe; Start-Sleep 5; Get-Process ChatSkin -ErrorAction Ignore | Select-Object -First 1 }
+$inst = "$env:LOCALAPPDATA\Programs\ChatSkin\ChatSkin.exe"
+function Say($text) { [Windows.Forms.Clipboard]::SetText($text); [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300; [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3 }
 # --- login screen ---
 $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"", 'login' -PassThru; Start-Sleep 2
 Check 'login screen is yellow without the app' ((Yellow) -gt 500)
 $fake.Kill(); Start-Sleep 1
-$app = Start-Process App\bin\Release\net48\ChatSkin.exe -PassThru; Start-Sleep 4
+$app = StartApp App\bin\Release\net48\ChatSkin.exe
+Check 'runs from its permanent folder' ($app.Path -eq $inst)
+$lnk = "$([Environment]::GetFolderPath('Desktop'))\Claude.lnk"
+Check 'desktop shortcut works' ((Test-Path $lnk) -and (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath -eq $inst)
 $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"", 'login' -PassThru; Start-Sleep 3
 $h = [W]::FindWindow('EVA_Window', '카카오톡'); [W]::SetForegroundWindow($h) | Out-Null
 [W]::Click($h, 150, 302); Start-Sleep 1
@@ -51,8 +57,8 @@ Remove-Item "$env:APPDATA\ChatSkin" -Recurse -Force -ErrorAction Ignore
 [Windows.Forms.Clipboard]::SetText('내가 복사해 둔 글')
 $fake = Start-Process FakeChat\bin\Release\net48\KakaoTalk.exe -ArgumentList "`"$log`"" -PassThru
 Start-Sleep 2; Shot 0-before
-$app = Start-Process App\bin\Release\net48\ChatSkin.exe -PassThru
-Start-Sleep 6
+$app = StartApp $inst
+Start-Sleep 2
 Check 'app is running' (-not $app.HasExited)
 Check 'real window moved off screen' ([W]::Left('지민') -gt [Windows.Forms.Screen]::PrimaryScreen.Bounds.Width)
 Check 'conversation was read' ((Get-Content $log -Raw -Encoding UTF8) -match 'COPIED')
@@ -60,7 +66,7 @@ Check 'clipboard was given back' ([Windows.Forms.Clipboard]::GetText() -eq '내�
 Check 'my name was learned' ((Get-Content "$env:APPDATA\ChatSkin\me.txt" -Raw -Encoding UTF8) -match '나령')
 Shot 1-group
 $app.Refresh(); [W]::SetForegroundWindow($app.MainWindowHandle) | Out-Null; Start-Sleep 1
-[W]::Click($app.MainWindowHandle, 110, 215); Start-Sleep 3; Shot 1-room
+[W]::Click($app.MainWindowHandle, 110, 248); Start-Sleep 3; Shot 1-room
 [Windows.Forms.Clipboard]::SetText('응 7시 좋아!'); [Windows.Forms.SendKeys]::SendWait('^v'); Start-Sleep -Milliseconds 300
 [Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 6
 $t = Get-Content $log -Raw -Encoding UTF8
@@ -69,6 +75,15 @@ Shot 2-sent
 [Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1; Shot 3-cover
 [Windows.Forms.SendKeys]::SendWait('hello{ENTER}'); Start-Sleep 2
 Check 'nothing is sent while covered' (([regex]::Matches((Get-Content $log -Raw -Encoding UTF8), 'SENT ')).Count -eq 1)
+[Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+$l = [W]::FindWindow('EVA_Window_Dblclk', '카카오톡')
+[W]::Click($l, 70, 50); Start-Sleep 2; Say 'to-group'
+Check 'picking an open room in KakaoTalk switches to it' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 동기 모임 \(4\): to-group')
+[W]::Click($l, 70, 150); Start-Sleep 2; Say 'to-new'
+Check 'opening a new room in KakaoTalk switches to it' ((Get-Content $log -Raw -Encoding UTF8) -match 'SENT 민서: to-new')
+Shot 7-newroom
+Start-Process $inst; Start-Sleep 2
+Check 'only one copy runs' (@(Get-Process ChatSkin).Count -eq 1)
 $app.CloseMainWindow() | Out-Null; Start-Sleep 3
 Check 'app closed' $app.HasExited
 Check 'real window is back' ([W]::Left('지민') -eq 60)

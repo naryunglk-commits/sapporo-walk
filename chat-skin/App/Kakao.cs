@@ -31,7 +31,7 @@ namespace ChatSkin
     class Kakao
     {
         public event Action RoomsChanged;
-        public event Action<Room> MessagesChanged;
+        public event Action<Room> MessagesChanged, RoomOpened;
         public event Action<Room, bool, string> SendFinished;
 
         readonly ConcurrentQueue<Action> jobs = new ConcurrentQueue<Action>();
@@ -43,7 +43,32 @@ namespace ChatSkin
         public volatile bool HideWindows = true;
         public volatile bool NeedName; // still unknown which sender is the user: read every open room once to find out
         public string LastError = "";
+        public volatile bool Active; // our window is in front, so keep the open conversation fresh
+        bool scanned;
         ITaskbarList taskbar;
+
+        public void Wake() => wake.Set();
+        public void DropTab(Room r) { jobs.Enqueue(() => { if (r.Hidden) try { taskbar?.DeleteTab(r.Top); } catch { } }); wake.Set(); }
+
+        /// Brings up KakaoTalk's own chat list. Starting KakaoTalk again is how it reopens from the tray.
+        public bool ShowList()
+        {
+            var ps = Process.GetProcessesByName("KakaoTalk");
+            if (ps.Length == 0) return false;
+            var rooms = Rooms; IntPtr list = IntPtr.Zero;
+            var pids = KakaoPids();
+            Win32.EnumWindows((h, _) =>
+            {
+                Win32.GetWindowThreadProcessId(h, out var pid);
+                if (!pids.Contains(pid) || !Win32.IsWindowVisible(h) || rooms.Any(r => r.Top == h)) return true;
+                var t = Win32.TitleOf(h);
+                if (t != "카카오톡" && t != "KakaoTalk") return true;
+                list = h; return false;
+            }, IntPtr.Zero);
+            if (list != IntPtr.Zero) { if (Win32.IsIconic(list)) Win32.ShowWindow(list, 9); LoginCover.SetForegroundWindow(list); return true; }
+            try { Process.Start(ps[0].MainModule.FileName); } catch (Exception e) { LastError = e.Message; return false; }
+            return true;
+        }
 
         public Room[] Rooms { get { lock (rooms) return rooms.ToArray(); } }
 
@@ -126,6 +151,7 @@ namespace ChatSkin
                 }, IntPtr.Zero);
 
             bool changed = false;
+            Room opened = null;
             lock (rooms) changed = rooms.RemoveAll(r => !tops.Contains(r.Top) || !Win32.IsWindow(r.Edit) || !Win32.IsWindow(r.List)) > 0;
             foreach (var h in tops)
             {
@@ -140,12 +166,15 @@ namespace ChatSkin
                 if (n == null) continue;
                 lock (rooms) rooms.Add(n);
                 changed = true;
+                if (scanned) opened = n;
             }
+            scanned = true;
             foreach (var r in Rooms)
             {
                 if (HideWindows) Hide(r); else Unhide(r);
             }
             if (changed) RoomsChanged?.Invoke();
+            if (opened != null) RoomOpened?.Invoke(opened);
         }
 
         static bool OnScreen(Win32.RECT r)
@@ -190,20 +219,20 @@ namespace ChatSkin
             }
             var since = DateTime.UtcNow - r.LastCopy;
             // Moving emoticons repaint forever, so slow down when a repaint brings no new text.
-            double gap = r.Failures > 2 ? 15 : r.Idle >= 3 ? 8 : 1.2;
-            if (r.Messages != null && !(changed && since.TotalSeconds > gap) && since.TotalSeconds < 30) return;
+            double gap = r.Failures > 2 ? 15 : r.Idle >= 3 ? 4 : 0.6;
+            if (r.Messages != null && !(changed && since.TotalSeconds > gap) && since.TotalSeconds < (Active && r.Failures == 0 ? 5 : 30)) return;
             if (r.Messages == null && since.TotalSeconds < 2) return;
-            Refresh(r);
+            Refresh(r, changed);
         }
 
-        void Refresh(Room r)
+        void Refresh(Room r, bool repainted = false)
         {
             r.LastCopy = DateTime.UtcNow;
             var text = CopyAll(r.List);
             if (TryHash(r.List, out var h)) { r.Hash = h; r.HasHash = true; }
             if (text == null) { r.Failures++; if (r.Messages == null) MessagesChanged?.Invoke(r); return; }
             r.Failures = 0;
-            if (text == r.LastText) { r.Idle++; return; }
+            if (text == r.LastText) { if (repainted) r.Idle++; return; }
             r.Idle = 0;
             r.LastText = text;
             r.Messages = Parse(text);
@@ -312,7 +341,7 @@ namespace ChatSkin
         /// Window structure only: no room names, no messages.
         public string Diagnose()
         {
-            var sb = new StringBuilder("ChatSkin 1.1.0 / " + Environment.OSVersion.Version + "\n");
+            var sb = new StringBuilder("ChatSkin 1.2.0 / " + Environment.OSVersion.Version + "\n");
             var pids = KakaoPids();
             sb.AppendLine("KakaoTalk processes: " + pids.Count + ", last error: " + LastError);
             foreach (var p in Process.GetProcessesByName("KakaoTalk"))
